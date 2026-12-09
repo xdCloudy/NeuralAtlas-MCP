@@ -8,7 +8,7 @@ import numpy as np
 import psutil
 
 from .analysis import summarize_dispatch, summarize_routing
-from .backends import QWEN4_TEXT, RUNTIME_TYPES, is_quantized
+from .backends import QWEN4_TEXT, is_quantized, runtime_model_type
 from .stats import describe, linear_cka, paired
 
 
@@ -45,8 +45,9 @@ class Runtime:
 
         torch = self.torch
         config = checkpoint.config
-        self.model_type = config.get("model_type")
-        if self.model_type not in RUNTIME_TYPES:
+        self.checkpoint_model_type = config.get("model_type")
+        self.model_type = runtime_model_type(config)
+        if self.model_type is None:
             raise ValueError("Architecture has no NeuralAtlas runtime adapter")
         if is_quantized(config):
             raise ValueError("Quantized Transformers runtime has no validated adapter")
@@ -128,6 +129,7 @@ class Runtime:
         if self.backend == "transformers":
             result["transformers"] = importlib.metadata.version("transformers")
             result["dtype"] = str(self.model.dtype)
+            result["checkpoint_model_type"] = self.checkpoint_model_type
         if self.model_type == QWEN4_TEXT:
             config = self.model.config
             result["coordinate_layout"] = {

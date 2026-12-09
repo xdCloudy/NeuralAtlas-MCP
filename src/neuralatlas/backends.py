@@ -68,6 +68,13 @@ def text_config(metadata: dict) -> dict:
     return nested if isinstance(nested, dict) else metadata
 
 
+def runtime_model_type(metadata: dict) -> str | None:
+    model_type = metadata.get("model_type")
+    if model_type == "qwen4_moe" and text_config(metadata).get("model_type") == QWEN4_TEXT:
+        return QWEN4_TEXT
+    return model_type if isinstance(model_type, str) and model_type in RUNTIME_TYPES else None
+
+
 def is_quantized(metadata: dict) -> bool:
     return any(
         config.get(key) is not None
@@ -207,17 +214,19 @@ class Safetensors:
     def architecture(self):
         config = self.checkpoint.config
         text = text_config(config)
+        candidate = runtime_model_type(config)
         return {
             "format": "safetensors",
             "checkpoint_bytes": sum(p.stat().st_size for p in self.checkpoint.shards),
             "declared": {key: config[key] for key in ARCH_KEYS if key in config},
             "text_config": {key: text[key] for key in ARCH_KEYS if key in text},
             "weight_inspection": True,
+            "runtime_model_type": candidate,
             "activation_candidate": (
                 self.checkpoint.spec.backend == "transformers"
-                and config.get("model_type") in RUNTIME_TYPES
+                and candidate is not None
                 and not is_quantized(config)
-                and (config.get("model_type") != QWEN4_TEXT or self.checkpoint.spec.device == "cpu")
+                and (candidate != QWEN4_TEXT or self.checkpoint.spec.device == "cpu")
             ),
         }
 

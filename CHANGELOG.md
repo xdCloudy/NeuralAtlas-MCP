@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added CPU tracing for standalone Qwen4 MoE text checkpoints, verified on a two-layer synthetic model with indexed attention, gated residual streams and per-layer embeddings.
+- Added CPU text tracing for standalone and sharded multimodal-format Qwen4 MoE checkpoints, verified on tiny synthetic models with indexed attention, gated residual streams and per-layer embeddings.
 - Added selected-layer router assignment observation for Qwen4, including a count of assignments outside the displayed expert rows.
 - Added per-layer embedding activation capture, attribution and approval-gated ablation on supported Qwen4 layers.
 - Reduced Transformers runtime memory by skipping vocabulary projection for observation-only calls and projecting only the final position when measuring a logit margin.

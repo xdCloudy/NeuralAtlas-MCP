@@ -147,7 +147,57 @@ async def test_qwen4_worker_exposes_ple_provenance(qwen4_model, settings):
     assert result.artifact.kind == "capture"
 
 
-def test_multimodal_and_quantized_qwen4_stay_static(tmp_path):
+def test_qwen4_text_view_of_sharded_multimodal_export(qwen4_model, tmp_path):
+    import torch
+    from transformers import Qwen4MoeConfig, Qwen4MoeForConditionalGeneration, Qwen4MoeVisionConfig
+
+    text_model, _ = qwen4_model
+    media_config = Qwen4MoeVisionConfig(
+        depth=1,
+        hidden_size=32,
+        intermediate_size=32,
+        num_heads=4,
+        patch_size=4,
+        spatial_merge_size=2,
+        temporal_patch_size=2,
+        out_hidden_size=32,
+        num_position_embeddings=16,
+    )
+    wrapped = Qwen4MoeForConditionalGeneration(
+        Qwen4MoeConfig(
+            text_config=text_model.config,
+            vision_config=media_config,
+            image_token_id=28,
+            video_token_id=29,
+            vision_start_token_id=30,
+            vision_end_token_id=31,
+        )
+    ).eval()
+    folder = tmp_path / "wrapped-qwen4"
+    wrapped.save_pretrained(folder, max_shard_size="20KB")
+    checkpoint = Checkpoint(ModelSpec(backend="transformers", path=folder.name), tmp_path)
+    fp = checkpoint.fingerprint()
+    assert len(checkpoint.shards) > 1
+    assert any(
+        tensor["name"].startswith("model.visual.") for tensor in checkpoint.static().tensors()
+    )
+    report = checkpoint.static().architecture()
+    assert report["activation_candidate"]
+    assert report["runtime_model_type"] == QWEN4_TEXT
+    assert report["declared"]["model_type"] == "qwen4_moe"
+    runtime = Runtime(checkpoint, Limits(), 30)
+    assert runtime.provenance()["checkpoint_model_type"] == "qwen4_moe"
+    assert not hasattr(runtime.model.model, "visual")
+    selected = Trace(tokens=[2, 3, 4, 5, 6], site="ple", layer=0)
+    with torch.no_grad():
+        expected = wrapped(torch.tensor([selected.tokens]), use_cache=False).logits[0, -1]
+    output = runtime.trace(selected, target=(2, 1))
+    assert output["score"] == pytest.approx((expected[2] - expected[1]).item(), abs=1e-6)
+    assert output["activation"].shape == (5, 64)
+    assert checkpoint.fingerprint() == fp
+
+
+def test_incompatible_and_quantized_qwen4_stay_static(tmp_path):
     import json
 
     directory = tmp_path / "static-only"
@@ -159,7 +209,7 @@ def test_multimodal_and_quantized_qwen4_stay_static(tmp_path):
         json.dumps(
             {
                 "model_type": "qwen4_moe",
-                "text_config": {"model_type": QWEN4_TEXT, "hc_count": 4},
+                "text_config": {"model_type": "qwen4_moe_vision", "hc_count": 4},
             }
         ),
         encoding="utf-8",

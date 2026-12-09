@@ -81,10 +81,10 @@ class Service:
         if not inspection.summary["activation_candidate"]:
             raise ValueError("This checkpoint is not a candidate for runtime interventions")
         if design.site == "ple":
-            declared = inspection.summary["declared"]
+            declared = inspection.summary.get("text_config", {})
             layers = declared.get("ple_layer_ids")
             if (
-                declared.get("model_type") != QWEN4_TEXT
+                inspection.summary.get("runtime_model_type") != QWEN4_TEXT
                 or not isinstance(layers, list)
                 or (design.layer + 1 not in layers)
             ):
