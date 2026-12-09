@@ -1,0 +1,23 @@
+# Backends
+
+An operator registers relative paths under a model root. Each alias selects a backend. All inference is local and uses explicit model token IDs.
+
+| Backend and format | Static inspection | Runtime validation | Notes |
+| --- | --- | --- | --- |
+| fixture | Analytic weights and architecture | Windows and Linux CPU | Known one-head causal averaging mechanism |
+| safetensors | Single files and Transformers-style sharded directories | Static only | Supported real integer, float, boolean, and BF16 decoding |
+| gguf | Single files and conventionally named split sets | Static only | Memory-mapped metadata and deterministic sampling of supported numeric blocks |
+| transformers / GPT-2, Llama, Qwen2 | Safetensors metadata, tensors, and sampled weights | Tiny generated configurations on CPU | Block, attention-output, MLP-output hooks and full attention probabilities |
+| transformers / Qwen2 MoE | Same | Tiny generated configuration on CPU | Observed router logits, reconstructed top-k expert counts, no expert-specific intervention |
+| transformers / Qwen3-Next | Same | Tiny generated hybrid configuration on CPU | Linear-attention output hook; full-attention layers expose attention probabilities. Router logits map to routed layers |
+| Qwen4-35B-A3B | File-format inspection via safetensors or GGUF; official checkpoint was not loaded | Unsupported | Multimodal qwen4_moe adapter required. No validation on the 35B weights |
+| Strata | Inspect a registered underlying GGUF file | Unsupported | Inference endpoints are independent of NeuralAtlas |
+| Other architectures, quantized Transformers runtime, custom remote code, pickle weights | Static format inspection where the parser supports the file | Unsupported | No runtime hook coverage |
+
+`activation_candidate` means the operator selected the Transformers backend and the declared architecture is allowlisted. It gives no guarantee that a specific checkpoint fits the budgets, loads cleanly, or exposes a requested hook. Static architecture tables reproduce selected declarations from the checkpoint and are not a functional reconstruction.
+
+Transformers `device: "cpu"` is the locked default. `"cuda"` targets GPU 0 in a CUDA-capable PyTorch environment. `"auto"` can ask Accelerate for CPU/GPU placement under configured limits and falls back to CPU when no CUDA device is available. The release does not provide disk weight placement. A tiny GPT-2 checkpoint passed native Windows CUDA and mixed CPU/GPU placement tests on an RTX 3060. CUDA coverage for the other adapters and Linux is pending. Device and dtype choices can change model outputs and need recording when comparing experiments.
+
+GGUF reports logical tensor shape, storage quantization and sampled dequantized values. Values can differ from the original full-precision checkpoint. Runtime MoE counts reconstruct top-k from the returned logits. Fused dispatch decisions, capacity, expert outputs, and ties at the routing cutoff can differ from that reconstruction.
+
+Layer inspection uses static tensor naming conventions. Runtime hook sites name block, attention, and MLP module outputs. A coordinate at one of these sites does not identify a head, expert, or individual MLP neuron without further architecture-specific analysis.

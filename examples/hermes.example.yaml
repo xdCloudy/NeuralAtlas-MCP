@@ -1,0 +1,8 @@
+mcp_servers:
+  neuralatlas:
+    command: "/path/to/venv/bin/neuralatlas"
+    args: ["serve"]
+    env:
+      NEURALATLAS_STATE: "/path/to/private/neuralatlas-state"
+      NEURALATLAS_MODELS: "/path/to/checkpoints"
+      NEURALATLAS_REGISTRY: "/path/to/registry.json"

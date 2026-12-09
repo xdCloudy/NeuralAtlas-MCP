@@ -1,0 +1,5 @@
+{
+  "small-reference": {"backend": "transformers", "path": "small-reference", "device": "cpu"},
+  "qwen-demo-weights": {"backend": "safetensors", "path": "qwen-weights"},
+  "strata-gguf": {"backend": "gguf", "path": "strata/model-00001-of-00002.gguf"}
+}
