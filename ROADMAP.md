@@ -4,7 +4,7 @@ The first release focuses on traceable local research, synthetic mechanism recov
 
 | Area | Work to validate next |
 | --- | --- |
-| Qwen4 | Build an explicit adapter using the documented architecture. Check hybrid sites, expert routing and modalities independently. Establish a memory and parity baseline on small configurations before full 35B checkpoints |
+| Qwen4 | Extend the initial standalone MoE text adapter. Validate official checkpoint layout, multimodal inputs and accelerator paths independently. Establish memory and parity baselines before loading the full 35B checkpoint |
 | Interpretability | Add architecture-specific head and expert interventions, matched activation patching, and SAE/CLT loading with model, hook, and revision compatibility checks |
 | Evidence | Add revision history and study-level provenance, prespecified multi-hypothesis correction, reproducibility manifests, and graded independence of replications |
 | Large checkpoints | Benchmark sharded hashes, selective capture, offload and scratch costs. Explore immutable manifest caching and stable runtime interfaces |

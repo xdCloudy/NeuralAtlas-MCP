@@ -146,7 +146,7 @@ def create_server(service):
 
     @tool(annotations=READ)
     async def inspect_routing(model: Key, trace: Trace) -> Result:
-        """Reconstruct top-k assignment counts from exposed router logits."""
+        """Summarize observed expert assignments or reconstruct top-k counts from logits."""
         return await service.inspect("routing", model, trace=trace.model_dump())
 
     @tool(annotations=READ)

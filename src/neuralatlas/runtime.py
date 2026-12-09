@@ -2,11 +2,13 @@
 
 import importlib.metadata
 import random
+from contextlib import ExitStack
 
 import numpy as np
 import psutil
 
-from .backends import RUNTIME_TYPES
+from .analysis import summarize_dispatch, summarize_routing
+from .backends import QWEN4_TEXT, RUNTIME_TYPES, is_quantized
 from .stats import describe, linear_cka, paired
 
 
@@ -46,11 +48,13 @@ class Runtime:
         self.model_type = config.get("model_type")
         if self.model_type not in RUNTIME_TYPES:
             raise ValueError("Architecture has no NeuralAtlas runtime adapter")
-        if config.get("quantization_config") or config.get("compression_config"):
+        if is_quantized(config):
             raise ValueError("Quantized Transformers runtime has no validated adapter")
         if (checkpoint.base / "adapter_config.json").exists():
             raise ValueError("PEFT adapter checkpoints are unsupported")
         spec = checkpoint.spec
+        if self.model_type == QWEN4_TEXT and spec.device != "cpu":
+            raise ValueError("The Qwen4 MoE text adapter currently requires CPU placement")
         ram = min(psutil.virtual_memory().available, self.limits.memory_mib * 2**20)
         options = {}
         capacity = ram
@@ -124,6 +128,14 @@ class Runtime:
         if self.backend == "transformers":
             result["transformers"] = importlib.metadata.version("transformers")
             result["dtype"] = str(self.model.dtype)
+        if self.model_type == QWEN4_TEXT:
+            config = self.model.config
+            result["coordinate_layout"] = {
+                "flattened_residual_stream_sites": ["block", "ple"],
+                "hidden_size": config.hidden_size,
+                "residual_streams": config.hc_count,
+                "ple_layers_zero_based": [i - 1 for i in config.ple_layer_ids],
+            }
         return result
 
     def _tokens(self, tokens):
@@ -139,6 +151,11 @@ class Runtime:
             return block
         if site == "mlp":
             return block.mlp
+        if site == "ple":
+            module = getattr(block, "ple", None) if self.model_type == QWEN4_TEXT else None
+            if module is None:
+                raise ValueError("The chosen layer has no per-layer embedding hook")
+            return module
         if self.model_type == "fixture":
             return block.attention
         if self.model_type == "gpt2":
@@ -160,6 +177,8 @@ class Runtime:
     ):
         torch = self.torch
         tokens = self._tokens(request.tokens)
+        if target is not None and max(target) >= self.vocab:
+            raise ValueError("Target or reference token exceeds vocabulary")
         saved = {}
         module = self._module(request.layer, request.site)
         coordinates = request.coordinates if coordinates is None else coordinates
@@ -191,31 +210,47 @@ class Runtime:
                 return (transformed, *output[1:]) if isinstance(output, tuple) else transformed
             return None
 
+        qwen4 = self.model_type == QWEN4_TEXT
         if attention:
             heads = 1 if self.backend == "fixture" else self.model.config.num_attention_heads
-            if len(self.blocks) * heads * len(request.tokens) ** 2 > self.limits.capture_elements:
+            layers = 1 if qwen4 else len(self.blocks)
+            if layers * heads * len(request.tokens) ** 2 > self.limits.capture_elements:
                 raise ValueError("Attention capture exceeds the element budget")
-        if routing and self.model_type not in {"qwen2_moe", "qwen3_next"}:
+        if routing and self.model_type not in {"qwen2_moe", "qwen3_next", QWEN4_TEXT}:
             raise ValueError("No router-logit adapter is registered for this architecture")
         if routing:
-            experts = self.model.config.num_experts
-            if len(self.blocks) * experts * len(request.tokens) > self.limits.capture_elements:
+            width = (
+                self.model.config.num_experts_per_tok if qwen4 else self.model.config.num_experts
+            )
+            layers = 1 if qwen4 else len(self.blocks)
+            if layers * width * len(request.tokens) > self.limits.capture_elements:
                 raise ValueError("Router-logit capture exceeds the element budget")
-        flags = {"output_router_logits": True} if routing else {}
-        handle = (
-            module.register_forward_hook(hook)
-            if capture or attribution or (intervention is not None)
-            else None
+        flags = (
+            {"output_router_logits": routing and not qwen4}
+            if self.model_type in {"qwen2_moe", "qwen3_next", QWEN4_TEXT}
+            else {}
         )
-        try:
+        forward = self.model
+        if self.backend == "transformers":
+            if target is None:
+                forward = self.model.base_model
+            else:
+                flags["logits_to_keep"] = 1
+        with ExitStack() as hooks:
+            if capture or attribution or intervention is not None:
+                hooks.enter_context(module.register_forward_hook(hook))
+            if qwen4:
+                self._observe_qwen4(hooks, request.layer, attention, routing, saved)
             with torch.set_grad_enabled(attribution):
-                out = self.model(
-                    input_ids=tokens, use_cache=False, output_attentions=attention, **flags
+                out = forward(
+                    input_ids=tokens,
+                    use_cache=False,
+                    output_attentions=attention and not qwen4,
+                    output_hidden_states=False,
+                    **flags,
                 )
                 if target is not None:
                     positive, negative = target
-                    if max(target) >= self.vocab:
-                        raise ValueError("Target or reference token exceeds vocabulary")
                     score = (
                         out.logits[0, -1, positive].float() - out.logits[0, -1, negative].float()
                     )
@@ -224,7 +259,7 @@ class Runtime:
                         source = saved.pop("attribution_source")
                         (gradient,) = torch.autograd.grad(score, source)
                         saved["attribution"] = self.array((gradient * source)[0, -1])
-                if attention:
+                if attention and not qwen4:
                     weights = getattr(out, "attentions", None)
                     mapped = list(range(len(self.blocks)))
                     if self.model_type == "qwen3_next":
@@ -245,12 +280,47 @@ class Runtime:
                     if selected is None:
                         raise ValueError("The chosen layer does not expose attention probabilities")
                     saved["attention"] = self.array(selected[0])
-                if routing:
+                if routing and not qwen4:
                     saved["routing"] = self._routing(out, request.layer)
-        finally:
-            if handle is not None:
-                handle.remove()
+        if (attention and "attention" not in saved) or (routing and "routing" not in saved):
+            raise ValueError("The selected module did not emit an observation")
         return saved
+
+    def _observe_qwen4(self, hooks, layer, attention, routing, saved):
+        """Observe only the selected indexed-attention or routing module."""
+        block = self.blocks[layer]
+        if attention:
+            indexed_attention = getattr(block, "self_attn", None)
+            if indexed_attention is None:
+                raise ValueError("The chosen layer does not expose attention probabilities")
+
+            def observe_attention(_module, _args, output):
+                _, weights = output
+                if (
+                    weights is None
+                    or weights.ndim != 4
+                    or weights.numel() > self.limits.capture_elements
+                ):
+                    raise ValueError("Unexpected Qwen4 attention probability layout or size")
+                saved["attention"] = self.array(weights[0])
+
+            hooks.enter_context(indexed_attention.register_forward_hook(observe_attention))
+        if routing:
+            config = self.model.config
+
+            def observe_routing(_module, _args, output):
+                _, _, ids = output
+                if ids.ndim != 2 or ids.shape[-1] != config.num_experts_per_tok:
+                    raise ValueError("Unexpected Qwen4 router assignment shape")
+                if ids.numel() > self.limits.capture_elements:
+                    raise ValueError("Router assignment capture exceeds the element budget")
+                saved["routing"] = summarize_dispatch(
+                    ids.detach().cpu().numpy(),
+                    config.num_experts,
+                    "observed_router_top_k_assignments",
+                )
+
+            hooks.enter_context(block.mlp.gate.register_forward_hook(observe_routing))
 
     def _routing(self, out, layer):
         routed_layers = []
@@ -263,8 +333,6 @@ class Runtime:
         logits = raw[routed_layers.index(layer)]
         if logits.ndim not in {2, 3} or logits.shape[-1] != self.model.config.num_experts:
             raise ValueError("Unexpected router logit layout")
-        from .analysis import summarize_routing
-
         return summarize_routing(
             self.array(logits.reshape(-1, logits.shape[-1])),
             self.model.config.num_experts_per_tok,

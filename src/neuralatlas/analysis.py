@@ -18,14 +18,23 @@ def summarize_routing(logits, experts_per_token):
     if not np.isfinite(logits).all():
         raise ValueError("Router returned nonfinite logits")
     selected = np.argsort(-logits, axis=-1, kind="stable")[:, :experts_per_token]
-    counts = np.bincount(selected.reshape(-1), minlength=logits.shape[-1])
+    return summarize_dispatch(selected, logits.shape[-1], "top_k_reconstructed_from_router_logits")
+
+
+def summarize_dispatch(selected, experts, source):
+    if selected.ndim != 2 or not np.issubdtype(selected.dtype, np.integer):
+        raise ValueError("Unexpected router assignment layout")
+    if selected.size == 0 or selected.min() < 0 or selected.max() >= experts:
+        raise ValueError("Router returned invalid expert IDs")
+    counts = np.bincount(selected.reshape(-1), minlength=experts)
     order = np.argsort(-counts, kind="stable")[:32]
     return {
-        "tokens": len(logits),
-        "experts": logits.shape[-1],
-        "top_k": experts_per_token,
-        "interpretation": "top_k_reconstructed_from_router_logits",
+        "tokens": len(selected),
+        "experts": experts,
+        "top_k": selected.shape[-1],
+        "interpretation": source,
         "counts": [{"expert": int(x), "count": int(counts[x])} for x in order if counts[x]],
+        "other_assignments": int(selected.size - counts[order].sum()),
     }
 
 

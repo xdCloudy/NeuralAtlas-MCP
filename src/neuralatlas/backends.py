@@ -31,9 +31,17 @@ ARCH_KEYS = (
     "num_experts_per_tok",
     "moe_intermediate_size",
     "num_shared_experts",
+    "shared_expert_intermediate_size",
+    "hc_count",
+    "hc_lowrank",
+    "ple_layer_ids",
+    "ple_embed_dim",
+    "indexer_budget",
+    "indexer_compress_ratio",
     "vocab_size",
     "max_position_embeddings",
     "quantization_config",
+    "compression_config",
 )
 SAFE_DTYPES = {
     "F64": "<f8",
@@ -51,7 +59,21 @@ SAFE_DTYPES = {
     "BOOL": "?",
 }
 FIXTURE_VERSION = b"causal-average-transformer-v1"
-RUNTIME_TYPES = {"gpt2", "llama", "qwen2", "qwen2_moe", "qwen3_next"}
+QWEN4_TEXT = "qwen4_moe_text"
+RUNTIME_TYPES = {"gpt2", "llama", "qwen2", "qwen2_moe", "qwen3_next", QWEN4_TEXT}
+
+
+def text_config(metadata: dict) -> dict:
+    nested = metadata.get("text_config")
+    return nested if isinstance(nested, dict) else metadata
+
+
+def is_quantized(metadata: dict) -> bool:
+    return any(
+        config.get(key) is not None
+        for config in (metadata, text_config(metadata))
+        for key in ("quantization_config", "compression_config")
+    )
 
 
 class StaticBackend(Protocol):
@@ -184,7 +206,7 @@ class Safetensors:
 
     def architecture(self):
         config = self.checkpoint.config
-        text = config.get("text_config", config)
+        text = text_config(config)
         return {
             "format": "safetensors",
             "checkpoint_bytes": sum(p.stat().st_size for p in self.checkpoint.shards),
@@ -194,7 +216,8 @@ class Safetensors:
             "activation_candidate": (
                 self.checkpoint.spec.backend == "transformers"
                 and config.get("model_type") in RUNTIME_TYPES
-                and not config.get("quantization_config")
+                and not is_quantized(config)
+                and (config.get("model_type") != QWEN4_TEXT or self.checkpoint.spec.device == "cpu")
             ),
         }
 

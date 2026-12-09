@@ -6,6 +6,7 @@ import secrets
 import time
 
 from .atlas import Atlas
+from .backends import QWEN4_TEXT
 from .scheduler import Scheduler
 from .schema import ExperimentResult, Plan, Result
 from .storage import LocalStore
@@ -79,6 +80,15 @@ class Service:
         inspection = await self.inspect("inspect", model)
         if not inspection.summary["activation_candidate"]:
             raise ValueError("This checkpoint is not a candidate for runtime interventions")
+        if design.site == "ple":
+            declared = inspection.summary["declared"]
+            layers = declared.get("ple_layer_ids")
+            if (
+                declared.get("model_type") != QWEN4_TEXT
+                or not isinstance(layers, list)
+                or (design.layer + 1 not in layers)
+            ):
+                raise ValueError("The chosen layer has no per-layer embedding hook")
         payload = {
             "model": model,
             "fingerprint": inspection.fingerprint,

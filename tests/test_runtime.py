@@ -74,7 +74,16 @@ def test_tiny_local_transformers(tmp_path, architecture):
     assert checkpoint.static().architecture()["activation_candidate"]
     assert runtime.provenance()["runtime_model_type"] == architecture
     request = Trace(tokens=[3, 5, 7], layer=1, site="attention", coordinates=[0, 1])
-    output = runtime.trace(request, target=(2, 1), attention=True)
+    projected_positions = []
+
+    def observe_readout(_module, _args, logits):
+        projected_positions.append(logits.shape[1])
+
+    with runtime.model.get_output_embeddings().register_forward_hook(observe_readout):
+        output = runtime.trace(request, target=(2, 1), attention=True)
+        unscored = runtime.trace(request, attention=True)
+    assert projected_positions == [1]
+    np.testing.assert_allclose(unscored["activation"], output["activation"])
     assert output["activation"].shape == (3, 2)
     assert output["attention"].shape == (4, 3, 3)
     expected = original(input_ids=torch.tensor([[3, 5, 7]])).logits[0, -1]

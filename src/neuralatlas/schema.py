@@ -12,7 +12,7 @@ Description = Annotated[str, Field(min_length=1, max_length=2000)]
 Number = Annotated[float, Field(allow_inf_nan=False)]
 Token = Annotated[int, Field(ge=0, le=2**31 - 1, strict=True)]
 Tokens = Annotated[list[Token], Field(min_length=1, max_length=512)]
-Site = Literal["block", "attention", "mlp"]
+Site = Literal["block", "attention", "mlp", "ple"]
 Kind = Literal[
     "model",
     "model_version",

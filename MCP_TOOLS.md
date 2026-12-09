@@ -15,7 +15,7 @@ The server speaks MCP stdio. Clients can discover JSON input and output schemas 
 
 ## Runtime analysis
 
-A `trace` includes `tokens`, zero-based `layer`, `site` (`block`, `attention`, or `mlp`), optional ordered `coordinates`, and a seed. Use indices meaningful to the model's vocabulary and architecture. The limit for explicit coordinates is 32. Default operating limits appear in `hardware_status`.
+A `trace` includes `tokens`, zero-based `layer`, `site` (`block`, `attention`, `mlp`, or `ple`), optional ordered `coordinates`, and a seed. The `ple` site requires a supported Qwen4 MoE text layer with a per-layer embedding module. Use indices meaningful to the model's vocabulary and architecture. The limit for explicit coordinates is 32. Default operating limits appear in `hardware_status`.
 
 | Tool | Purpose |
 | --- | --- |
@@ -24,7 +24,7 @@ A `trace` includes `tokens`, zero-based `layer`, `site` (`block`, `attention`, o
 | `discover_features(model, trace, prompts)` | Coordinate candidates ranked by RMS on 2–16 token sequences |
 | `evaluate_feature(model, trace, probe)` | Summary of a supplied sparse linear projection with named coordinates, coefficients and bias |
 | `inspect_attention(model, trace, head)` | Per-head attention summary and stored prefix, when exposed by the architecture |
-| `inspect_routing(model, trace)` | Bounded expert counts reconstructed from documented router logits |
+| `inspect_routing(model, trace)` | Bounded expert counts with observation method and number of assignments outside the displayed rows |
 | `attribute_margin(model, trace, target_token, reference_token)` | Last-token gradient times activation rank for the specified logit contrast |
 
 ## Controlled experiment
