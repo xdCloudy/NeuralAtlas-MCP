@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added bounded evidence search with exact experiment scopes, held-out set identifiers, and separate local and imported verdict counts.
+- Added exact held-out overlap and discovery-to-held-out reuse checks between stored experiments.
 - Added streaming, checksummed atlas bundles for operator migrations across SQLite and Neo4j, with transactional import and source timestamps.
 - Fixed hierarchy validation for parent nodes with many children by traversing only outgoing parent links.
 - Serialized workers across MCP sessions sharing a local state directory. Experiment approval is consumed when the worker is ready to accept the operation.

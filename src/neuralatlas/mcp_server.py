@@ -17,6 +17,7 @@ from .schema import (
     AtlasPage,
     CircuitView,
     Edge,
+    EvaluationOverlap,
     EvidencePage,
     Experiment,
     ExperimentResult,
@@ -246,6 +247,11 @@ def create_server(service):
             after=cursor or "",
             limit=limit,
         )
+
+    @tool(annotations=READ)
+    def atlas_compare_evaluations(left: Key, right: Key) -> EvaluationOverlap:
+        """Check exact token-sequence overlap between two recorded experiments."""
+        return service.atlas.compare_evaluations(left, right)
 
     @tool(annotations=READ)
     def atlas_relationships(

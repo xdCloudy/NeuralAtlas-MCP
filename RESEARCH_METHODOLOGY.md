@@ -6,6 +6,8 @@ Use observations to propose hypotheses, record a prospective design, and evaluat
 
 Mixed local verdicts flag a scope with both supporting and contradictory local measurements. Investigate matching prompts, runtime settings, and sampling before treating them as independent replications. Imported measurements have separate counts, and the tool does not pool effects.
 
+`atlas_compare_evaluations` reports shared held-out sequences, their intersection divided by the union, and discovery-to-held-out reuse in each direction. It compares exact token sequences on one checkpoint. Paraphrases and data with a shared origin may still be dependent.
+
 ## Known mechanism example
 
 The analytic fixture embeds token value `t` in coordinate 0. Its single causal attention head gives equal probability to positions visible at each token. The value projection preserves coordinate 0, and the readout maps that coordinate into token 1's logit at twice its magnitude. For a two-token sequence `[t, 0]`, the attention contribution to the last-token logit margin (token 1 versus token 0) is exactly `t`.

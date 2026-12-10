@@ -1,6 +1,6 @@
 """Stable experiment grouping and bounded proof search results."""
 
-from .schema import EvidenceSummary, Experiment, ScopeEvidence, VerdictCounts
+from .schema import EvaluationOverlap, EvidenceSummary, Experiment, ScopeEvidence, VerdictCounts
 from .worker import digest
 
 SCOPE_FIELDS = (
@@ -70,4 +70,29 @@ def summarize_scope(key, rows):
         local=local,
         imported=imported,
         mixed_local_verdicts=bool(local.supports and local.contradicts),
+    )
+
+
+def compare_evaluations(left_key, left, right_key, right):
+    fingerprint = left["fingerprint"]
+    if fingerprint != right["fingerprint"]:
+        raise ValueError("Evaluation overlap requires evidence from the same model fingerprint")
+    left_design = Experiment.model_validate(left["design"])
+    right_design = Experiment.model_validate(right["design"])
+    left_held = set(map(tuple, left_design.held_out))
+    right_held = set(map(tuple, right_design.held_out))
+    left_discovery = set(map(tuple, left_design.discovery))
+    right_discovery = set(map(tuple, right_design.discovery))
+    shared = len(left_held & right_held)
+    return EvaluationOverlap(
+        fingerprint=fingerprint,
+        left=left_key,
+        right=right_key,
+        same_scope=scope_id(fingerprint, left_design) == scope_id(fingerprint, right_design),
+        left_held_out=len(left_held),
+        right_held_out=len(right_held),
+        shared_held_out=shared,
+        held_out_jaccard=shared / len(left_held | right_held),
+        left_discovery_in_right_held_out=len(left_discovery & right_held),
+        right_discovery_in_left_held_out=len(right_discovery & left_held),
     )

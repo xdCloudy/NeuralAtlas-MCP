@@ -58,6 +58,13 @@ async def test_real_stdio_client_and_persistent_approval(tmp_path, design):
         group = await client.call_tool("atlas_find_evidence", {"scope_id": summary["scope_id"]})
         assert not group.is_error, group.content
         assert group.structured_content["scope"]["local"]["supports"] == 1
+        comparison = await client.call_tool(
+            "atlas_compare_evaluations",
+            {"left": found["evidence_id"], "right": found["evidence_id"]},
+        )
+        assert not comparison.is_error, comparison.content
+        assert comparison.structured_content["shared_held_out"] == 4
+        assert comparison.structured_content["held_out_jaccard"] == 1.0
         retrieved = await client.call_tool("read_artifact", {"id": found["artifact"]["id"]})
         import base64
 

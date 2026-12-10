@@ -2,7 +2,7 @@
 
 import re
 
-from .evidence import index_proof, summarize_proof, summarize_scope
+from .evidence import compare_evaluations, index_proof, summarize_proof, summarize_scope
 from .schema import (
     Edge,
     EvidencePage,
@@ -303,6 +303,14 @@ class Atlas:
             while rows := tx.proofs(after="", limit=64, query="", filters=unindexed):
                 for key, proof in rows:
                     index_proof(tx, key, proof)
+
+    def compare_evaluations(self, left, right):
+        with self.graph.records() as tx:
+            left_proof = tx.get("proof", left)
+            right_proof = tx.get("proof", right)
+        if left_proof is None or right_proof is None:
+            raise ValueError("Both evidence records are required")
+        return compare_evaluations(left, left_proof, right, right_proof)
 
     def query(self, namespace, *, limit=20, **filters):
         with self.graph.records() as tx:

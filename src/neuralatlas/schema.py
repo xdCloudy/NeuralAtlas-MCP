@@ -271,6 +271,19 @@ class EvidencePage(Record):
     scope: ScopeEvidence | None = None
 
 
+class EvaluationOverlap(Record):
+    fingerprint: Fingerprint
+    left: Key
+    right: Key
+    same_scope: bool
+    left_held_out: int
+    right_held_out: int
+    shared_held_out: int
+    held_out_jaccard: Number
+    left_discovery_in_right_held_out: int
+    right_discovery_in_left_held_out: int
+
+
 class RecordPayload(Record):
     result: dict[str, JsonValue]
 

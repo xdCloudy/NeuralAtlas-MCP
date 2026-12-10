@@ -46,6 +46,7 @@ The approval is valid for one admitted run within 15 minutes. Waiting for shared
 | `atlas_search(query, fingerprint, kind, namespace, status, cursor, limit)` | Case-insensitive substring search with model, type, or interpretation status filters |
 | `atlas_get(id, namespace)` | Retrieve a node, interpretation, or proof. The `proof` namespace returns evidence details by evidence ID |
 | `atlas_find_evidence(query, fingerprint, component, scope_id, verdict, cursor, limit)` | Search bounded proof summaries. A scope filter adds verdict counts for the full scope and flags mixed results from local experiments |
+| `atlas_compare_evaluations(left, right)` | Compare held-out overlap and cross-study discovery reuse for two evidence IDs on the same checkpoint |
 | `atlas_relationships(node, relation, cursor, limit)` | Incident relationships, including those marked `contradicts` |
 | `atlas_compare(left, right, query, limit)` | Search recorded interpretations for two fingerprints side by side |
 | `circuit_visualization(node)` | One-hop nodes and edges with a bounded Mermaid graph |

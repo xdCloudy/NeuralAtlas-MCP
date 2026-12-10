@@ -35,5 +35,6 @@ See [hardware measurements](HARDWARE_REQUIREMENTS.md), [supported backends](BACK
 | Qwen4 MoE text | Tiny standalone and sharded multimodal-format fixtures passed reference parity on CPU. The sharded fixture passed explicit RTX 3060 CUDA logit and per-layer embedding attribution parity |
 | Atlas migration | The CLI round-tripped 551 nodes and 550 hierarchy edges through a bundle larger than 1 MiB. Neo4j-to-SQLite and SQLite-to-Neo4j transfers passed. Tests checked source timestamps, untrusted imported proof, checksum rejection, and transactional rollback on record conflicts |
 | Evidence discovery | SQLite and Neo4j tests cover backfilling existing proofs, exact-scope verdict counts, pagination, and case-insensitive search. MCP tests recover summaries from a persisted approved experiment. SQLite tests verify that imported opposing results do not set the local mixed-verdict flag |
+| Evaluation reuse | Tests detect partial held-out overlap and discovery-to-held-out reuse in both directions. The MCP comparison also verifies exact held-out overlap from a persisted run |
 
 These checks use synthetic and small test data. Full-size Qwen4-35B runtime, Qwen4 mixed CPU/GPU placement, and large production atlas benchmarks remain open.

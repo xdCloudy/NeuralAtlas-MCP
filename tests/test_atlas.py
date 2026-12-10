@@ -83,6 +83,25 @@ def test_evidence_scope_counts_imported_opposition_separately(service, settings,
     assert page.scope.mixed_local_verdicts is False
 
 
+def test_evaluation_overlap_detects_reuse_across_experiments(service, design):
+    a = service.atlas
+    left = seed_proof(a, "4" * 64, design, "supports")
+    other_design = design.model_copy(
+        update={"held_out": [[2, 0], [6, 0], [10, 0], [12, 0]], "discovery": [[4, 0]]}
+    )
+    right = seed_proof(a, "5" * 64, other_design, "supports")
+    overlap = a.compare_evaluations(left, right)
+    assert overlap.same_scope and overlap.left_held_out == overlap.right_held_out == 4
+    assert overlap.shared_held_out == 2 and overlap.held_out_jaccard == pytest.approx(1 / 3)
+    assert overlap.left_discovery_in_right_held_out == 1
+    assert overlap.right_discovery_in_left_held_out == 1
+    assert a.compare_evaluations(left, left).held_out_jaccard == 1
+
+    unrelated = seed_proof(a, "6" * 64, design, "supports", "7" * 64)
+    with pytest.raises(ValueError, match="same model fingerprint"):
+        a.compare_evaluations(left, unrelated)
+
+
 def test_storage_hierarchy_pagination_and_atomic_import(settings, service):
     a = service.atlas
     for name in ("layerA", "layerB", "layerC"):
