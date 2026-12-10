@@ -26,3 +26,13 @@ Scope audited for 0.1.0 on 9 December 2026. The release scope is a local single-
 - Circuit diagrams visualize the recorded graph. Dense activation spectra, learned SAE/CLT dictionaries, full causal circuit search, automatic expert specialization claims, and multi-GPU inference require further validation.
 
 See [hardware measurements](HARDWARE_REQUIREMENTS.md), [supported backends](BACKENDS.md), and the [research methodology](RESEARCH_METHODOLOGY.md).
+
+## Unreleased maintenance checks
+
+| Area | Verified evidence |
+| --- | --- |
+| Worker lifecycle | Windows and Linux regression tests cover cross-process admission, timeout without approval consumption, supervisor disconnect, and oversized protocol responses. The isolated Docker test verifies visible cgroup v2 memory headroom |
+| Qwen4 MoE text | Tiny standalone and sharded multimodal-format fixtures passed reference parity on CPU. The sharded fixture passed explicit RTX 3060 CUDA logit and per-layer embedding attribution parity |
+| Atlas migration | The CLI round-tripped 551 nodes and 550 hierarchy edges through a bundle larger than 1 MiB. Neo4j-to-SQLite and SQLite-to-Neo4j transfers passed. Tests checked source timestamps, untrusted imported proof, checksum rejection, and transactional rollback on record conflicts |
+
+These checks use synthetic and small test data. Full-size Qwen4-35B runtime, Qwen4 mixed CPU/GPU placement, and large production atlas benchmarks remain open.

@@ -4,16 +4,14 @@
 
 - Added streaming, checksummed atlas bundles for operator migrations across SQLite and Neo4j, with transactional import and source timestamps.
 - Fixed hierarchy validation for parent nodes with many children by traversing only outgoing parent links.
-
 - Serialized workers across MCP sessions sharing a local state directory. Experiment approval is consumed when the worker is ready to accept the operation.
 - Made workers exit when the supervisor's request pipe closes, including during an active operation, and bounded the response read in the supervisor.
 - Accounted for visible Linux cgroup v2 limits and current usage in model preflight and worker admission.
-
 - Added CPU text tracing for standalone and sharded multimodal-format Qwen4 MoE checkpoints, verified on tiny synthetic models with indexed attention, gated residual streams and per-layer embeddings.
 - Added selected-layer router assignment observation for Qwen4, including a count of assignments outside the displayed expert rows.
 - Added per-layer embedding activation capture, attribution and approval-gated ablation on supported Qwen4 layers.
 - Reduced Transformers runtime memory by skipping vocabulary projection for observation-only calls and projecting only the final position when measuring a logit margin.
-- Added a metadata-only model preflight and reject unsupported or oversized runtime requests before hashing checkpoint weights.
+- Added metadata-only model preflight for rejecting unsupported or oversized runtime requests before hashing checkpoint weights.
 - Added explicit CUDA placement for Qwen4 MoE text. A sharded fixture passed CPU/GPU logit and per-layer embedding attribution parity on the RTX 3060.
 
 ## 0.1.0 — 2026-12-09
