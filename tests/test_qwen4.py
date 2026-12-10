@@ -1,5 +1,6 @@
 """Check Qwen4 MoE text hooks against the upstream eager model."""
 
+import os
 from collections import Counter
 from dataclasses import replace
 
@@ -147,8 +148,8 @@ async def test_qwen4_worker_exposes_ple_provenance(qwen4_model, settings):
     assert result.artifact.kind == "capture"
 
 
-def test_qwen4_text_view_of_sharded_multimodal_export(qwen4_model, tmp_path):
-    import torch
+@pytest.fixture
+def sharded_qwen4_model(qwen4_model, tmp_path):
     from transformers import Qwen4MoeConfig, Qwen4MoeForConditionalGeneration, Qwen4MoeVisionConfig
 
     text_model, _ = qwen4_model
@@ -175,7 +176,13 @@ def test_qwen4_text_view_of_sharded_multimodal_export(qwen4_model, tmp_path):
     ).eval()
     folder = tmp_path / "wrapped-qwen4"
     wrapped.save_pretrained(folder, max_shard_size="20KB")
-    checkpoint = Checkpoint(ModelSpec(backend="transformers", path=folder.name), tmp_path)
+    return wrapped, Checkpoint(ModelSpec(backend="transformers", path=folder.name), tmp_path)
+
+
+def test_qwen4_text_view_of_sharded_multimodal_export(sharded_qwen4_model):
+    import torch
+
+    wrapped, checkpoint = sharded_qwen4_model
     fp = checkpoint.fingerprint()
     assert len(checkpoint.shards) > 1
     assert any(
@@ -195,6 +202,36 @@ def test_qwen4_text_view_of_sharded_multimodal_export(qwen4_model, tmp_path):
     assert output["score"] == pytest.approx((expected[2] - expected[1]).item(), abs=1e-6)
     assert output["activation"].shape == (5, 64)
     assert checkpoint.fingerprint() == fp
+
+
+@pytest.mark.skipif(
+    os.environ.get("NEURALATLAS_TEST_CUDA") != "1", reason="requires opt-in GPU verification"
+)
+async def test_qwen4_sharded_cuda_attribution(sharded_qwen4_model, settings):
+    _, checkpoint = sharded_qwen4_model
+    app = Service(
+        replace(
+            settings,
+            root=checkpoint.base.parent,
+            models={
+                "cpu": checkpoint.spec,
+                "cuda": checkpoint.spec.model_copy(update={"device": "cuda"}),
+            },
+            limits=Limits(memory_mib=4096, cuda_mib=768, timeout_seconds=180),
+        )
+    )
+    report = await app.preflight("cuda")
+    assert report.status == "candidate" and report.cuda_budget_bytes > 0
+    trace = {"tokens": [2, 3, 4, 5, 6, 7, 8, 9, 10], "layer": 0, "site": "ple"}
+    params = {"trace": trace, "target_token": 1, "reference_token": 0}
+    cpu = await app.inspect("attribution", "cpu", **params)
+    gpu = await app.inspect("attribution", "cuda", **params)
+    assert cpu.fingerprint == gpu.fingerprint
+    assert gpu.summary["provenance"]["device"] == "cuda:0"
+    assert gpu.summary["score"] == pytest.approx(cpu.summary["score"], abs=2e-5)
+    strongest = cpu.summary["ranking"][0]
+    gpu_ranks = {point["coordinate"]: point["value"] for point in gpu.summary["ranking"]}
+    assert gpu_ranks[strongest["coordinate"]] == pytest.approx(strongest["value"], abs=2e-5)
 
 
 def test_incompatible_and_quantized_qwen4_stay_static(tmp_path):

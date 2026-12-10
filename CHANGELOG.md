@@ -7,6 +7,7 @@
 - Added per-layer embedding activation capture, attribution and approval-gated ablation on supported Qwen4 layers.
 - Reduced Transformers runtime memory by skipping vocabulary projection for observation-only calls and projecting only the final position when measuring a logit margin.
 - Added a metadata-only model preflight and reject unsupported or oversized runtime requests before hashing checkpoint weights.
+- Added explicit CUDA placement for Qwen4 MoE text. A sharded fixture passed CPU/GPU logit and per-layer embedding attribution parity on the RTX 3060.
 
 ## 0.1.0 — 2026-12-09
 

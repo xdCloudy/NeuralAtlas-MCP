@@ -7,6 +7,7 @@ The tested release targets x86-64 Windows and Linux. It can inspect registered w
 | Windows 11 Pro, Intel Core i5-14600K, 64 GB DDR5 | Locked CPython 3.12 and PyTorch CPU runtime. Clean CPython 3.11 wheel smoke test |
 | Ubuntu 24.04 under WSL2 | Locked CPython 3.13 CPU suite, Docker and optional Neo4j integration |
 | NVIDIA GeForce RTX 3060, 12,288 MiB, driver 610.88 | Native Windows GPU verified with PyTorch 2.15.0+cu132. Tiny GPT-2 CPU/CUDA logit parity and forced split CPU/GPU activation parity passed |
+| Qwen4 MoE text on the reference RTX 3060, unreleased | Tiny sharded fixture passed CPU/CUDA logit and per-layer embedding attribution parity with a 4,096 MiB worker RSS budget and a 768 MiB PyTorch CUDA allocator budget |
 | Local Strata and Qwen4-35B-A3B | No live activation interface or validated runtime adapter |
 
 For the synthetic example, start with at least 1 GiB available to the process and approximately 1 GiB storage for a locked runtime and dependencies. Disk usage is larger for CUDA. For other models, start by measuring peak system memory and checkpoint bytes with short sequences.

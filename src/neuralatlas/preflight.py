@@ -28,10 +28,10 @@ def assess_runtime(checkpoint, limits) -> RuntimePreflight:
         status, reason = "unsupported", "Quantized Transformers runtime has no validated adapter"
     elif checkpoint.path is not None and (checkpoint.base / "adapter_config.json").exists():
         status, reason = "unsupported", "PEFT adapter checkpoints are unsupported"
-    elif model_type == QWEN4_TEXT and spec.device != "cpu":
+    elif model_type == QWEN4_TEXT and spec.device == "auto":
         status, reason = (
             "unsupported",
-            "The Qwen4 MoE text adapter currently requires CPU placement",
+            "The Qwen4 MoE text adapter requires explicit CPU or CUDA placement",
         )
     elif importlib.util.find_spec("torch") is None or (
         spec.backend == "transformers" and importlib.util.find_spec("transformers") is None

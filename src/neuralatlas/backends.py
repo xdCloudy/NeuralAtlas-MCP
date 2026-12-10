@@ -232,7 +232,7 @@ class Safetensors:
                 self.checkpoint.spec.backend == "transformers"
                 and candidate is not None
                 and not is_quantized(config)
-                and (candidate != QWEN4_TEXT or self.checkpoint.spec.device == "cpu")
+                and (candidate != QWEN4_TEXT or self.checkpoint.spec.device != "auto")
             ),
         }
 
