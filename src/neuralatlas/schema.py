@@ -42,6 +42,7 @@ Relation = Literal[
 ]
 Device = Literal["cpu", "cuda", "auto"]
 Backend = Literal["fixture", "safetensors", "gguf", "transformers"]
+Verdict = Literal["supports", "contradicts", "inconclusive"]
 
 
 class Record(BaseModel):
@@ -177,7 +178,7 @@ class PortableEvidence(Record):
     component: Key
     statement: Description
     design: Experiment
-    verdict: Literal["supports", "contradicts", "inconclusive"]
+    verdict: Verdict
     scores: dict[
         Literal["baseline", "treated", "control"],
         Annotated[list[Number], Field(min_length=4, max_length=32)],
@@ -231,7 +232,43 @@ class Plan(Record):
 class ExperimentResult(Result):
     evidence_id: Key
     experiment_id: Key
-    verdict: Literal["supports", "contradicts", "inconclusive"]
+    verdict: Verdict
+
+
+class EvidenceSummary(Record):
+    id: Key
+    fingerprint: Fingerprint
+    component: Key
+    scope_id: Fingerprint
+    evaluation_id: Fingerprint
+    dataset: Short
+    statement: Description
+    verdict: Verdict
+    trusted: bool
+    samples: int
+    effect_mean: Number
+    effect_ci: tuple[Number, Number]
+    control_ci: tuple[Number, Number]
+    interval_level: Number
+
+
+class VerdictCounts(Record):
+    supports: int = 0
+    contradicts: int = 0
+    inconclusive: int = 0
+
+
+class ScopeEvidence(Record):
+    scope_id: Fingerprint
+    local: VerdictCounts
+    imported: VerdictCounts
+    mixed_local_verdicts: bool
+
+
+class EvidencePage(Record):
+    entries: list[EvidenceSummary]
+    next_cursor: Key | None
+    scope: ScopeEvidence | None = None
 
 
 class RecordPayload(Record):

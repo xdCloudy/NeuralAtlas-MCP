@@ -45,6 +45,7 @@ The approval is valid for one admitted run within 15 minutes. Waiting for shared
 | `atlas_interpret(interpretation)` | Insert or revise a functional interpretation. Supported and contradicted statuses require matching local evidence |
 | `atlas_search(query, fingerprint, kind, namespace, status, cursor, limit)` | Case-insensitive substring search with model, type, or interpretation status filters |
 | `atlas_get(id, namespace)` | Retrieve a node, interpretation, or proof. The `proof` namespace returns evidence details by evidence ID |
+| `atlas_find_evidence(query, fingerprint, component, scope_id, verdict, cursor, limit)` | Search bounded proof summaries. A scope filter adds verdict counts for the full scope and flags mixed results from local experiments |
 | `atlas_relationships(node, relation, cursor, limit)` | Incident relationships, including those marked `contradicts` |
 | `atlas_compare(left, right, query, limit)` | Search recorded interpretations for two fingerprints side by side |
 | `circuit_visualization(node)` | One-hop nodes and edges with a bounded Mermaid graph |
@@ -55,5 +56,7 @@ The approval is valid for one admitted run within 15 minutes. Waiting for shared
 Atlas pages allow up to 50 entries. Tensor pages use integer offsets. Atlas pages return opaque ID cursors for continuation. Artifact chunks are at most 12 KiB, and capture artifacts contain up to a 32×32 prefix. Portable snapshots contain at most 256 nodes, 512 edges, 128 interpretations, 64 proofs, and 1 MiB per artifact. For portable CLI exchange use `neuralatlas export FILE` and `neuralatlas import FILE`.
 
 For atlases beyond those snapshot limits, the operator CLI provides streaming `export-bundle` and transactional `import-bundle`. See [installation and migration](INSTALLATION.md#move-an-atlas-between-installations).
+
+Evidence pages contain up to 20 summaries with IDs for fetching full proofs. The first evidence search backfills metadata for existing stores inside one transaction. With a `scope_id` filter, counts cover that scope regardless of page, text, or verdict filters. Imported and local counts are separate.
 
 Read-only annotations describe the user-facing research operation. Compute calls update local operational audit records. Capture and attention calls explicitly write sample artifacts.

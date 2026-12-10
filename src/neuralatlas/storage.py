@@ -94,6 +94,30 @@ class SQLiteRecords:
         )
         return [(key, json.loads(payload)) for key, payload in rows]
 
+    def proofs(self, *, after, limit, query, filters):
+        condition = ["namespace='proof'", "id>?"]
+        params = [after]
+        for field in ("fingerprint", "kind", "source", "target"):
+            if filters.get(field) is not None:
+                condition.append(f"{field}=?")
+                params.append(filters[field])
+        if query:
+            condition.append("instr(search,?)>0")
+            params.append(query.casefold())
+        where = " AND ".join(condition)
+        # Column names come from a fixed list. All request values are bound parameters.
+        statement = f"SELECT id,payload FROM records WHERE {where} ORDER BY id LIMIT ?"  # nosec B608
+        rows = self.connection.execute(statement, (*params, limit))
+        return [(key, json.loads(payload)) for key, payload in rows]
+
+    def proof_verdicts(self, scope_id):
+        return self.connection.execute(
+            """SELECT kind, json_extract(payload,'$.trusted') AS trusted, count(*)
+               FROM records WHERE namespace='proof' AND target=?
+               GROUP BY kind, trusted""",
+            (scope_id,),
+        ).fetchall()
+
 
 class LocalStore:
     def __init__(self, settings):

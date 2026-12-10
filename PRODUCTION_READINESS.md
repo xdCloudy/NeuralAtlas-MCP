@@ -34,5 +34,6 @@ See [hardware measurements](HARDWARE_REQUIREMENTS.md), [supported backends](BACK
 | Worker lifecycle | Windows and Linux regression tests cover cross-process admission, timeout without approval consumption, supervisor disconnect, and oversized protocol responses. The isolated Docker test verifies visible cgroup v2 memory headroom |
 | Qwen4 MoE text | Tiny standalone and sharded multimodal-format fixtures passed reference parity on CPU. The sharded fixture passed explicit RTX 3060 CUDA logit and per-layer embedding attribution parity |
 | Atlas migration | The CLI round-tripped 551 nodes and 550 hierarchy edges through a bundle larger than 1 MiB. Neo4j-to-SQLite and SQLite-to-Neo4j transfers passed. Tests checked source timestamps, untrusted imported proof, checksum rejection, and transactional rollback on record conflicts |
+| Evidence discovery | SQLite and Neo4j tests cover backfilling existing proofs, exact-scope verdict counts, pagination, and case-insensitive search. MCP tests recover summaries from a persisted approved experiment. SQLite tests verify that imported opposing results do not set the local mixed-verdict flag |
 
 These checks use synthetic and small test data. Full-size Qwen4-35B runtime, Qwen4 mixed CPU/GPU placement, and large production atlas benchmarks remain open.

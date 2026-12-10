@@ -2,6 +2,10 @@
 
 Use observations to propose hypotheses, record a prospective design, and evaluate that design on held-out examples. Numerical co-activation, similarity, attribution gradients, and gate scores can help locate candidates. A narrative proposed by a model is hypothesis text. The evidence record captures an actual measurement and its limits.
 
+`atlas_find_evidence` groups paired ablations by checkpoint fingerprint, intervention and control coordinates, layer and site, target and reference tokens, direction, effect threshold, and control tolerance. The separate evaluation ID hashes the held-out token set. Matching evaluation IDs reveal reuse even when a dataset label or prompt order changes. Different IDs can still overlap.
+
+Mixed local verdicts flag a scope with both supporting and contradictory local measurements. Investigate matching prompts, runtime settings, and sampling before treating them as independent replications. Imported measurements have separate counts, and the tool does not pool effects.
+
 ## Known mechanism example
 
 The analytic fixture embeds token value `t` in coordinate 0. Its single causal attention head gives equal probability to positions visible at each token. The value projection preserves coordinate 0, and the readout maps that coordinate into token 1's logit at twice its magnitude. For a two-token sequence `[t, 0]`, the attention contribution to the last-token logit margin (token 1 versus token 0) is exactly `t`.

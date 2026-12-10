@@ -17,6 +17,7 @@ from .schema import (
     AtlasPage,
     CircuitView,
     Edge,
+    EvidencePage,
     Experiment,
     ExperimentResult,
     Fingerprint,
@@ -37,6 +38,7 @@ from .schema import (
     Token,
     Tokens,
     Trace,
+    Verdict,
 )
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -223,6 +225,27 @@ def create_server(service):
     ) -> RecordPayload:
         """Read a node, interpretation, or an experiment's recorded evidence."""
         return RecordPayload(result=service.atlas.get(namespace, id))
+
+    @tool(annotations=READ)
+    def atlas_find_evidence(
+        query: TextFilter = "",
+        fingerprint: Fingerprint | None = None,
+        component: Key | None = None,
+        scope_id: Fingerprint | None = None,
+        verdict: Verdict | None = None,
+        cursor: Key | None = None,
+        limit: Annotated[int, Field(ge=1, le=20)] = 12,
+    ) -> EvidencePage:
+        """Find bounded experiment summaries and compare verdicts for an exact scope."""
+        return service.atlas.find_evidence(
+            query=query,
+            fingerprint=fingerprint,
+            component=component,
+            scope_id=scope_id,
+            verdict=verdict,
+            after=cursor or "",
+            limit=limit,
+        )
 
     @tool(annotations=READ)
     def atlas_relationships(

@@ -8,6 +8,7 @@ from neuralatlas.atlas import Atlas
 from neuralatlas.bundle import export_bundle, import_bundle
 from neuralatlas.config import Settings
 from neuralatlas.schema import Edge, InterpretationInput, Limits, NodeInput, Plan
+from neuralatlas.stats import paired
 from neuralatlas.storage import LocalStore
 from neuralatlas.worker import digest
 
@@ -18,6 +19,68 @@ def node(id, kind="layer", fingerprint=FP):
     return NodeInput(
         id=id, kind=kind, fingerprint=fingerprint, label=id, description="Functional test record"
     )
+
+
+def seed_proof(atlas, ident, design, verdict, fingerprint=FP):
+    baseline = [4, 6, 8, 10]
+    treated = [0, 0, 0, 0] if verdict == "supports" else [9, 11, 13, 15]
+    result = paired(baseline, treated, baseline, design)
+    assert result["verdict"] == verdict
+    scores = {name: result.pop(name) for name in ("baseline", "treated", "control")}
+    ref = atlas.store.put_artifact("experiment", scores)
+    plan = Plan(id=ident, fingerprint=fingerprint, model="fixture", experiment=design)
+    return atlas.commit_experiment(plan, result, ref, scores)[0]
+
+
+def test_evidence_search_backfills_and_separates_scope_and_heldout_data(service, settings, design):
+    a = service.atlas
+    first = seed_proof(a, "1" * 64, design, "supports")
+    repeated = design.model_copy(
+        update={
+            "dataset": "replication Straße",
+            "held_out": list(reversed(design.held_out)),
+            "seed": 71,
+        }
+    )
+    second = seed_proof(a, "2" * 64, repeated, "contradicts")
+    unrelated = design.model_copy(update={"min_effect": 3})
+    third = seed_proof(a, "3" * 64, unrelated, "supports")
+    # Simulate records persisted before searchable proof metadata was added.
+    with a.graph.records(write=True) as tx:
+        for key in (first, second, third):
+            proof = tx.get("proof", key)
+            tx.put("proof", key, proof, fp=FP, kind=proof["verdict"])
+
+    match = a.find_evidence(query="STRASSE", fingerprint=FP).entries[0]
+    assert match.id == second
+    same = a.find_evidence(scope_id=match.scope_id, component=match.component, limit=1)
+    assert same.next_cursor == first
+    assert same.entries[0].id == first
+    assert same.entries[0].evaluation_id == match.evaluation_id
+    assert same.scope.mixed_local_verdicts and same.scope.local.contradicts == 1
+    assert same.scope.local.supports == 1
+    reopened = Atlas(LocalStore(settings))
+    rest = reopened.find_evidence(scope_id=match.scope_id, after=same.next_cursor, limit=1)
+    assert [item.id for item in rest.entries] == [second] and rest.next_cursor is None
+    only = reopened.find_evidence(scope_id=match.scope_id, verdict="contradicts")
+    assert [item.id for item in only.entries] == [second]
+    assert only.scope == same.scope
+    assert a.find_evidence(query="' OR 1=1 --").entries == []
+    assert set(match.model_dump()).isdisjoint({"scores", "design", "provenance"})
+
+
+def test_evidence_scope_counts_imported_opposition_separately(service, settings, design):
+    a = service.atlas
+    first = seed_proof(a, "a" * 64, design, "supports")
+    second = seed_proof(a, "b" * 64, design, "contradicts")
+    other = Atlas(LocalStore(replace(settings, state=settings.state.parent / "restored")))
+    seed_proof(other, "a" * 64, design, "supports")
+    other.import_snapshot(a.snapshot())
+    listed = other.find_evidence(fingerprint=FP)
+    assert {item.id: item.trusted for item in listed.entries} == {first: True, second: False}
+    page = other.find_evidence(scope_id=listed.entries[0].scope_id)
+    assert page.scope.local.supports == 1 and page.scope.imported.contradicts == 1
+    assert page.scope.mixed_local_verdicts is False
 
 
 def test_storage_hierarchy_pagination_and_atomic_import(settings, service):
@@ -158,5 +221,31 @@ def test_neo4j_graph_roundtrip(tmp_path):
         second = tmp_path / "from-sqlite.jsonl"
         assert export_bundle(sqlite, second) == import_bundle(a, second)
         assert a.query("edge", anchor=extra)["entries"][0]["target"] == key
+    finally:
+        graph.close()
+
+
+@pytest.mark.skipif(not os.environ.get("NEURALATLAS_NEO4J_URI"), reason="requires local Neo4j")
+def test_neo4j_evidence_search(settings, design):
+    import uuid
+
+    from neuralatlas.neo4j_store import Neo4jStore
+
+    graph = Neo4jStore()
+    a = Atlas(LocalStore(settings), graph)
+    fp = uuid.uuid4().hex * 2
+    try:
+        one = seed_proof(a, uuid.uuid4().hex * 2, design, "supports", fp)
+        two = seed_proof(a, uuid.uuid4().hex * 2, design, "contradicts", fp)
+        with graph.records(write=True) as tx:
+            tx.put("proof", one, tx.get("proof", one), fp=fp, kind="supports")
+        query = {"query": design.dataset.upper(), "fingerprint": fp, "limit": 1}
+        results = a.find_evidence(**query)
+        final = a.find_evidence(after=results.next_cursor, **query)
+        assert {item.id for item in results.entries + final.entries} == {one, two}
+        assert final.next_cursor is None
+        summary = a.find_evidence(scope_id=results.entries[0].scope_id, verdict="contradicts")
+        assert [item.id for item in summary.entries] == [two]
+        assert summary.scope.mixed_local_verdicts
     finally:
         graph.close()

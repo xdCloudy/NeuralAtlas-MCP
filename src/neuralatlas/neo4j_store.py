@@ -32,6 +32,7 @@ class NeoRecords:
                 "search": search.casefold(),
                 "source": source,
                 "target": target,
+                "trusted": payload.get("trusted") if namespace == "proof" else None,
                 "payload": canonical(payload).decode(),
             },
         ).consume()
@@ -76,6 +77,32 @@ class NeoRecords:
         )
         return [(row["id"], json.loads(row["payload"])) for row in rows]
 
+    def proofs(self, *, after, limit, query, filters):
+        condition = ["r.namespace='proof'", "r.id > $after"]
+        params = {"after": after, "limit": limit}
+        for field in ("fingerprint", "kind", "source", "target"):
+            if filters.get(field) is not None:
+                condition.append(f"r.{field}=" + "$" + field)
+                params[field] = filters[field]
+        if query:
+            condition.append("r.search CONTAINS $search_term")
+            params["search_term"] = query.casefold()
+        where = " AND ".join(condition)
+        rows = self.tx.run(
+            f"""MATCH (r:AtlasRecord) WHERE {where}
+                RETURN r.id AS id,r.payload AS payload ORDER BY id LIMIT $limit""",
+            **params,
+        )
+        return [(row["id"], json.loads(row["payload"])) for row in rows]
+
+    def proof_verdicts(self, scope_id):
+        rows = self.tx.run(
+            """MATCH (r:AtlasRecord {namespace:'proof',target:$target})
+               RETURN r.kind AS verdict,r.trusted AS trusted,count(*) AS total""",
+            target=scope_id,
+        )
+        return [(row["verdict"], row["trusted"], row["total"]) for row in rows]
+
 
 class Neo4jStore:
     def __init__(self):
@@ -103,6 +130,14 @@ class Neo4jStore:
             session.run(
                 """CREATE CONSTRAINT atlas_mutex_key IF NOT EXISTS FOR (m:AtlasMutex)
                    REQUIRE m.id IS UNIQUE"""
+            ).consume()
+            session.run(
+                """CREATE INDEX atlas_proof_scope IF NOT EXISTS FOR (r:AtlasRecord)
+                   ON (r.namespace,r.target,r.id)"""
+            ).consume()
+            session.run(
+                """CREATE INDEX atlas_proof_component IF NOT EXISTS FOR (r:AtlasRecord)
+                   ON (r.namespace,r.source,r.id)"""
             ).consume()
 
     @contextmanager

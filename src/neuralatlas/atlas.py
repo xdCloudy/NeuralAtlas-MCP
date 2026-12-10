@@ -2,8 +2,10 @@
 
 import re
 
+from .evidence import index_proof, summarize_proof, summarize_scope
 from .schema import (
     Edge,
+    EvidencePage,
     Interpretation,
     InterpretationInput,
     Node,
@@ -253,8 +255,54 @@ class Atlas:
                     ),
                     generated=True,
                 )
-            tx.put("proof", evidence_id, proof, fp=fp, kind=verdict)
+            index_proof(tx, evidence_id, proof)
         return evidence_id, experiment_id
+
+    def find_evidence(
+        self,
+        *,
+        query="",
+        fingerprint=None,
+        component=None,
+        scope_id=None,
+        verdict=None,
+        after="",
+        limit=12,
+    ):
+        self._ensure_proof_index()
+        with self.graph.records(consistent=scope_id is not None) as tx:
+            rows = tx.proofs(
+                after=after,
+                limit=limit + 1,
+                query=query,
+                filters={
+                    "fingerprint": fingerprint,
+                    "source": component,
+                    "target": scope_id,
+                    "kind": verdict,
+                },
+            )
+            scope = (
+                summarize_scope(scope_id, tx.proof_verdicts(scope_id))
+                if scope_id is not None
+                else None
+            )
+        return EvidencePage(
+            entries=[summarize_proof(key, proof) for key, proof in rows[:limit]],
+            next_cursor=rows[limit - 1][0] if len(rows) > limit else None,
+            scope=scope,
+        )
+
+    def _ensure_proof_index(self):
+        unindexed = {"target": ""}
+        with self.graph.records() as tx:
+            if not tx.proofs(after="", limit=1, query="", filters=unindexed):
+                return
+        # Backfill records from older servers, including records written after a rollback.
+        with self.graph.records(write=True, timeout=self.store.bulk_timeout) as tx:
+            while rows := tx.proofs(after="", limit=64, query="", filters=unindexed):
+                for key, proof in rows:
+                    index_proof(tx, key, proof)
 
     def query(self, namespace, *, limit=20, **filters):
         with self.graph.records() as tx:
@@ -364,10 +412,4 @@ class Atlas:
             if previous != evidence:
                 raise ValueError("Imported evidence conflicts with an existing proof")
             return
-        tx.put(
-            "proof",
-            evidence.id,
-            {**payload, "trusted": False},
-            fp=evidence.fingerprint,
-            kind=evidence.verdict,
-        )
+        index_proof(tx, evidence.id, {**payload, "trusted": False})

@@ -50,6 +50,14 @@ async def test_real_stdio_client_and_persistent_approval(tmp_path, design):
             "atlas_get", {"id": found["evidence_id"], "namespace": "proof"}
         )
         assert proof.structured_content["result"]["trusted"]
+        search = await client.call_tool("atlas_find_evidence", {"fingerprint": plan["fingerprint"]})
+        assert not search.is_error, search.content
+        summary = search.structured_content["entries"][0]
+        assert summary["id"] == found["evidence_id"] and summary["effect_mean"] == 7
+        assert "scores" not in summary
+        group = await client.call_tool("atlas_find_evidence", {"scope_id": summary["scope_id"]})
+        assert not group.is_error, group.content
+        assert group.structured_content["scope"]["local"]["supports"] == 1
         retrieved = await client.call_tool("read_artifact", {"id": found["artifact"]["id"]})
         import base64
 
