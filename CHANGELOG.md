@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Serialized workers across MCP sessions sharing a local state directory. Experiment approval is consumed when the worker is ready to accept the operation.
+- Made workers exit when the supervisor's request pipe closes, including during an active operation, and bounded the response read in the supervisor.
 - Accounted for visible Linux cgroup v2 limits and current usage in model preflight and worker admission.
 
 - Added CPU text tracing for standalone and sharded multimodal-format Qwen4 MoE checkpoints, verified on tiny synthetic models with indexed attention, gated residual streams and per-layer embeddings.

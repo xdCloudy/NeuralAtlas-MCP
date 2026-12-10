@@ -2,10 +2,13 @@
 
 import hashlib
 import json
+import os
 import re
 import sys
 import time
 from pathlib import Path
+from queue import SimpleQueue
+from threading import Thread
 
 import psutil
 
@@ -17,6 +20,7 @@ from .schema import Experiment, Limits, ModelSpec, Probe, Trace
 from .stats import describe
 
 MAX_RESPONSE = 384 * 1024
+MAX_REQUEST = 512 * 1024
 STATIC_OPERATIONS = {"inspect", "tensors", "layer", "weights"}
 RUNTIME_OPERATIONS = {
     "plan",
@@ -204,9 +208,9 @@ def dynamic(operation, checkpoint, limits, args):
     raise ValueError("Unknown worker operation")
 
 
-def respond():
+def respond(payload):
     try:
-        response = {"result": execute(json.loads(sys.stdin.buffer.read(512 * 1024)))}
+        response = {"result": execute(json.loads(payload))}
         encoded = canonical(response)
         if len(encoded) > MAX_RESPONSE:
             raise ValueError("Worker response exceeds output budget")
@@ -233,13 +237,44 @@ def respond():
     sys.stdout.buffer.flush()
 
 
+def read_request(queue):
+    """Keep reading the supervisor pipe so owner exit cancels an orphaned worker."""
+    fd = sys.stdin.fileno()
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.setmode(fd, os.O_BINARY)
+
+    def read_exact(size):
+        data = bytearray()
+        while len(data) < size:
+            chunk = os.read(fd, size - len(data))
+            if not chunk:
+                os._exit(1)
+            data.extend(chunk)
+        return data
+
+    try:
+        size = int.from_bytes(read_exact(4), "big")
+        if not 0 < size <= MAX_REQUEST:
+            os._exit(1)
+        queue.put(read_exact(size))
+        # A second frame is invalid. The normal end of this pipe means the supervisor exited.
+        os.read(fd, 1)
+    finally:
+        os._exit(1)
+
+
 def main():
+    pending = SimpleQueue()
+    # Raw descriptor reads avoid leaving Python's buffered stdin locked at interpreter shutdown.
+    Thread(target=read_request, args=(pending,), daemon=True).start()
     with Lease(Path(sys.argv[1])) as lease:
         while not lease.acquire():
             time.sleep(RETRY_SECONDS)
         sys.stdout.buffer.write(WORKER_READY)
         sys.stdout.buffer.flush()
-        respond()
+        respond(pending.get())
 
 
 if __name__ == "__main__":

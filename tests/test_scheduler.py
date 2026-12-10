@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from neuralatlas.lease import WORKER_READY, Lease
 from neuralatlas.schema import Limits
 from neuralatlas.service import Service
 
@@ -46,6 +47,68 @@ async def test_shared_lease_waits_without_consuming_approval(settings, filename)
         "inspect", model="fixture", admit=lambda: admitted.append(1)
     )
     assert result["fingerprint"] and admitted == [1]
+
+
+async def test_worker_stops_when_its_supervisor_pipe_closes(tmp_path):
+    lease_path = tmp_path / "execution.lock"
+    worker = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import sys, time; from neuralatlas import worker\n"
+        "def long_operation(_request):\n"
+        "    print('running', file=sys.stderr, flush=True)\n"
+        "    time.sleep(120)\n"
+        "worker.execute = long_operation\n"
+        "worker.main()\n",
+        str(lease_path),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        assert await asyncio.wait_for(worker.stdout.readline(), 15) == WORKER_READY
+        # 26 is the DOS text-mode EOF byte. The frame length must be read as binary.
+        payload = b"{}" + b" " * 24
+        worker.stdin.write(len(payload).to_bytes(4, "big") + payload)
+        await worker.stdin.drain()
+        assert (await asyncio.wait_for(worker.stderr.readline(), 15)).strip() == b"running"
+        with Lease(lease_path) as probe:
+            assert not probe.acquire()
+        worker.stdin.close()
+        assert await asyncio.wait_for(worker.wait(), 10) != 0
+        with Lease(lease_path) as probe:
+            assert probe.acquire()
+    finally:
+        worker.stdin.close()
+        if worker.returncode is None:
+            worker.kill()
+            await worker.wait()
+
+
+async def test_worker_response_is_bounded_even_when_its_pipe_is_full(settings, monkeypatch):
+    real_spawn = asyncio.create_subprocess_exec
+    app = Service(settings)
+    children = []
+
+    async def noisy_worker(executable, *_args, **kwargs):
+        child = await real_spawn(
+            executable,
+            "-c",
+            "import sys, time\n"
+            "sys.stdout.buffer.write(b'ready\\n'); sys.stdout.buffer.flush()\n"
+            "sys.stdin.buffer.read(4)\n"
+            "sys.stdout.buffer.write(b'x' * (2 * 1024 * 1024)); sys.stdout.buffer.flush()\n"
+            "time.sleep(120)\n",
+            **kwargs,
+        )
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", noisy_worker)
+    with pytest.raises(ValueError, match="valid result"):
+        await asyncio.wait_for(app.inspect("inspect", "fixture"), 10)
+    assert children[0].returncode is not None
+    assert app.scheduler.pending == 0
 
 
 async def test_timeout_and_worker_recovery(settings):

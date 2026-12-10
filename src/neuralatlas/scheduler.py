@@ -13,7 +13,7 @@ from anyio import CancelScope
 
 from .lease import RETRY_SECONDS, WORKER_READY, Lease
 from .resources import effective_memory_headroom
-from .worker import MAX_RESPONSE, canonical
+from .worker import MAX_REQUEST, MAX_RESPONSE, canonical
 
 SAFE_ENV = {
     "SYSTEMROOT",
@@ -123,7 +123,7 @@ class Scheduler:
                         if peak > self.settings.limits.memory_mib * 2**20:
                             raise ValueError("Worker exceeded its resident memory budget")
                     await asyncio.wait({task}, timeout=0.05)
-                stdout, _ = await task
+                stdout = await task
                 if proc.returncode or not stdout or len(stdout) > MAX_RESPONSE:
                     raise ValueError("Worker terminated without a valid result")
                 response = json.loads(stdout)
@@ -137,12 +137,28 @@ class Scheduler:
                         proc.kill()
                 with CancelScope(shield=True):
                     await asyncio.gather(task, return_exceptions=True)
+                    proc.stdin.close()
+                    # A failed protocol can leave stdout paused at its buffer limit.
+                    while await proc.stdout.read(64 * 1024):
+                        pass
                     await proc.wait()
 
     @staticmethod
     async def _exchange(proc, payload, admit):
         if await proc.stdout.readline() != WORKER_READY:
             raise ValueError("Worker could not acquire its execution lease")
+        if not 0 < len(payload) <= MAX_REQUEST:
+            raise ValueError("Worker request exceeds the framing limit")
         if admit is not None:
             admit()
-        return await proc.communicate(payload)
+        try:
+            proc.stdin.write(len(payload).to_bytes(4, "big") + payload)
+            await proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            raise ValueError("Worker closed its request stream") from None
+        # Keep stdin open until the worker exits. The worker watches for EOF to detect owner exit.
+        try:
+            return await proc.stdout.readexactly(MAX_RESPONSE + 1)
+        except asyncio.IncompleteReadError as exc:
+            await proc.wait()
+            return exc.partial
