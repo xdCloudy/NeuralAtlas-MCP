@@ -160,5 +160,6 @@ class Scheduler:
         try:
             return await proc.stdout.readexactly(MAX_RESPONSE + 1)
         except asyncio.IncompleteReadError as exc:
+            proc.stdin.close()
             await proc.wait()
             return exc.partial

@@ -28,6 +28,7 @@ async def held_by_process(path):
         assert (await asyncio.wait_for(child.stdout.readline(), 15)).strip() == b"locked"
         yield
     finally:
+        child.stdin.close()
         await child.communicate()
         assert child.returncode == 0
 
