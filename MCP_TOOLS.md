@@ -7,7 +7,7 @@ The server speaks MCP stdio. Clients can discover JSON input and output schemas 
 | Tool | Purpose |
 | --- | --- |
 | `list_models()` | Registered aliases and backend types |
-| `hardware_status()` | CPU count, system RAM, PyTorch build, detected CUDA devices and free memory, active budgets and pending jobs |
+| `hardware_status()` | CPU count, system RAM, visible cgroup v2 memory headroom, PyTorch build, CUDA devices, configured budgets, and this server's pending jobs |
 | `model_metadata(model)` | Architecture and quantization declarations, static/runtime capability, content fingerprint |
 | `model_preflight(model)` | Runtime eligibility, shard file sizes, and available placement budget without streaming weights or computing a content fingerprint |
 | `list_tensors(model, prefix, offset, limit)` | Tensor name, logical shape, storage dtype or quantization, byte size |
@@ -34,7 +34,7 @@ A `trace` includes `tokens`, zero-based `layer`, `site` (`block`, `attention`, `
 2. Review the exact returned ID from an operator shell with `neuralatlas show-plan ID`. Approve it using `neuralatlas approve ID --yes`. The client has no approval tool.
 3. Call `run_experiment(plan_id)`. The worker verifies checkpoint identity and runs paired baselines, ablations, and negative controls. The reply returns an evidence ID and score artifact. Retry or replication requires staging and approving a fresh plan.
 
-The approval is valid for one admitted run within 15 minutes. A consumed approval stays consumed after a failure or cancellation. The inference worker never commits a checkpoint. The result verdict is `supports`, `contradicts`, or `inconclusive` within the prespecified scope.
+The approval is valid for one admitted run within 15 minutes. Waiting for shared worker admission leaves the grant unused. A consumed approval stays consumed after a failure or cancellation. The inference worker never commits a checkpoint. The result verdict is `supports`, `contradicts`, or `inconclusive` within the prespecified scope.
 
 ## Neural atlas
 

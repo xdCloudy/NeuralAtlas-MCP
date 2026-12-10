@@ -86,6 +86,10 @@ async def test_container_stdio():
     async with Client(server, read_timeout_seconds=120) as client:
         listing = await client.list_tools()
         assert "capture_activations" in {tool.name for tool in listing.tools}
+        hardware = await client.call_tool("hardware_status")
+        assert not hardware.is_error, hardware.content
+        headroom = hardware.structured_content["hardware"]["cgroup_memory_headroom_mib"]
+        assert 0 < headroom <= 5 * 1024
         result = await client.call_tool(
             "capture_activations",
             {

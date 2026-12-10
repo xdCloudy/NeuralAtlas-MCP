@@ -18,6 +18,8 @@ flowchart LR
 
 The SDK starts a local stdio server. Read and write tools share the local client's authority. Compute jobs enter a bounded queue and run in a fresh child process with a restricted environment and private scratch directory. The server can terminate the child after timeout or cancellation. PyTorch forward hooks detach when a call ends. The model checkpoint is opened for reading.
 
+Servers sharing a state directory share an admission lease on its local filesystem. The child holds a separate execution lease and reports readiness before the server consumes an experiment approval or sends the operation. The execution lease prevents overlap if a supervisor exits while its child is still running. Jobs waiting for either lease use the original deadline.
+
 ## Identity and data flow
 
 For local checkpoints, a manifest hash covers the relative names and complete contents of the discovered weight files, relevant JSON metadata, and the shard index. The digest changes when file bytes or manifest file names change. It is not a guarantee of weight equivalence across conversions. The fixture identity is derived from its versioned analytic model specification.

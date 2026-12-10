@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from neuralatlas import preflight
+from neuralatlas import preflight, resources
 from neuralatlas.backends import Checkpoint
 from neuralatlas.schema import Limits
 from neuralatlas.worker import execute
@@ -53,3 +53,26 @@ def test_admitted_plan_still_commits_content_fingerprint(request_data, design):
     static = execute({**request_data, "operation": "inspect"})
     assert first["fingerprint"] == static["fingerprint"]
     assert static["checkpoint_bytes"] > 0
+
+
+def test_cgroup_headroom_accounts_for_ancestors_and_unlimited_groups(tmp_path):
+    child = tmp_path / "service" / "worker"
+    child.mkdir(parents=True)
+    for path, maximum, usage in (
+        (tmp_path, "max", 9000),
+        (child.parent, "8000", 7200),
+        (child, "4096", 300),
+    ):
+        (path / "memory.max").write_text(maximum, encoding="ascii")
+        (path / "memory.current").write_text(str(usage), encoding="ascii")
+    assert resources.cgroup_v2_headroom(tmp_path, "0::/service/worker\n") == 800
+    (child.parent / "memory.current").write_text("8010", encoding="ascii")
+    assert resources.cgroup_v2_headroom(tmp_path, "0::/service/worker\n") == 0
+    assert resources.cgroup_v2_headroom(tmp_path, "5:memory:/service\n") is None
+
+
+def test_cgroup_headroom_can_reject_checkpoint_even_if_host_has_room(request_data, monkeypatch):
+    monkeypatch.setattr(preflight.psutil, "virtual_memory", lambda: SimpleNamespace(available=9000))
+    monkeypatch.setattr(resources, "cgroup_memory_headroom", lambda: 1024)
+    result = execute({**request_data, "operation": "preflight"})
+    assert result["status"] == "over_budget" and result["cpu_budget_bytes"] == 1024

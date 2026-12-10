@@ -5,12 +5,14 @@ import importlib.util
 import psutil
 
 from .backends import QWEN4_TEXT, is_quantized, runtime_model_type
+from .resources import effective_memory_headroom
 from .schema import RuntimePreflight
 
 
 def assess_runtime(checkpoint, limits) -> RuntimePreflight:
     spec = checkpoint.spec
-    cpu = min(psutil.virtual_memory().available, limits.memory_mib * 2**20)
+    available = effective_memory_headroom(psutil.virtual_memory().available)
+    cpu = min(available, limits.memory_mib * 2**20)
     weights = checkpoint.weight_file_bytes
     model_type = runtime_model_type(checkpoint.config)
     if spec.backend == "fixture":

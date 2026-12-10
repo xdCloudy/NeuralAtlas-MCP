@@ -11,6 +11,8 @@ from pathlib import Path
 import psutil
 from anyio import CancelScope
 
+from .lease import RETRY_SECONDS, WORKER_READY, Lease
+from .resources import effective_memory_headroom
 from .worker import MAX_RESPONSE, canonical
 
 SAFE_ENV = {
@@ -42,25 +44,26 @@ class Scheduler:
         try:
             async with asyncio.timeout(limits.timeout_seconds):
                 async with self.lock:
-                    if admit is not None:
-                        admit()
-                    payload = {
-                        "operation": operation,
-                        "limits": limits.model_dump(),
-                        "root": str(self.settings.root),
-                        "args": args or {},
-                        "fingerprint": fingerprint,
-                    }
-                    if model is not None:
-                        payload["spec"] = self.settings.models[model].model_dump()
-                    return await self._process(canonical(payload))
+                    with Lease(self.settings.state / "admission.lock") as lease:
+                        while not lease.acquire():
+                            await asyncio.sleep(RETRY_SECONDS)
+                        payload = {
+                            "operation": operation,
+                            "limits": limits.model_dump(),
+                            "root": str(self.settings.root),
+                            "args": args or {},
+                            "fingerprint": fingerprint,
+                        }
+                        if model is not None:
+                            payload["spec"] = self.settings.models[model].model_dump()
+                        return await self._process(canonical(payload), admit)
         except TimeoutError:
             raise ValueError("Worker deadline exceeded") from None
         finally:
             self.pending -= 1
 
-    async def _process(self, payload):
-        if psutil.virtual_memory().available < 128 * 2**20:
+    async def _process(self, payload, admit):
+        if effective_memory_headroom(psutil.virtual_memory().available) < 128 * 2**20:
             raise ValueError("Insufficient available system memory")
         state = self.settings.state
         with tempfile.TemporaryDirectory(prefix="worker-", dir=state) as work:
@@ -94,6 +97,7 @@ class Scheduler:
                     "-B",
                     "-m",
                     "neuralatlas.worker",
+                    str(state / "execution.lock"),
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,
@@ -110,7 +114,7 @@ class Scheduler:
                         proc.kill()
                     await proc.communicate()
                 raise
-            task = asyncio.create_task(proc.communicate(payload))
+            task = asyncio.create_task(self._exchange(proc, payload, admit))
             peak = 0
             try:
                 while not task.done():
@@ -132,4 +136,13 @@ class Scheduler:
                     with suppress(ProcessLookupError):
                         proc.kill()
                 with CancelScope(shield=True):
-                    await asyncio.shield(task)
+                    await asyncio.gather(task, return_exceptions=True)
+                    await proc.wait()
+
+    @staticmethod
+    async def _exchange(proc, payload, admit):
+        if await proc.stdout.readline() != WORKER_READY:
+            raise ValueError("Worker could not acquire its execution lease")
+        if admit is not None:
+            admit()
+        return await proc.communicate(payload)

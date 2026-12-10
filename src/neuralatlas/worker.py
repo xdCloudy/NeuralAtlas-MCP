@@ -4,12 +4,15 @@ import hashlib
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import psutil
 
 from .backends import QWEN4_TEXT, Checkpoint, text_config
+from .lease import RETRY_SECONDS, WORKER_READY, Lease
 from .preflight import assess_runtime, require_runtime
+from .resources import cgroup_memory_headroom
 from .schema import Experiment, Limits, ModelSpec, Probe, Trace
 from .stats import describe
 
@@ -63,6 +66,9 @@ def hardware():
                     "total_mib": total // 2**20,
                 }
             )
+    cgroup = cgroup_memory_headroom()
+    if cgroup is not None:
+        data["cgroup_memory_headroom_mib"] = cgroup // 2**20
     return data
 
 
@@ -198,7 +204,7 @@ def dynamic(operation, checkpoint, limits, args):
     raise ValueError("Unknown worker operation")
 
 
-def main():
+def respond():
     try:
         response = {"result": execute(json.loads(sys.stdin.buffer.read(512 * 1024)))}
         encoded = canonical(response)
@@ -224,6 +230,16 @@ def main():
             message = "Requested key or tensor was not found"
         encoded = canonical({"error": message})
     sys.stdout.buffer.write(encoded)
+    sys.stdout.buffer.flush()
+
+
+def main():
+    with Lease(Path(sys.argv[1])) as lease:
+        while not lease.acquire():
+            time.sleep(RETRY_SECONDS)
+        sys.stdout.buffer.write(WORKER_READY)
+        sys.stdout.buffer.flush()
+        respond()
 
 
 if __name__ == "__main__":

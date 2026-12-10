@@ -17,6 +17,8 @@ Omit `--extra runtime` for static inspection and atlas-only use. Add `--extra gr
 
 Start the server and operator CLI with the same environment. Use absolute directory settings for MCP clients. Only the registry contains local relative paths. Model aliases and paths are configured outside of the client-controlled tool parameters.
 
+When upgrading a shared state directory, restart the MCP sessions that use it so they all participate in the same worker admission protocol.
+
 | Environment variable | Purpose |
 | --- | --- |
 | `NEURALATLAS_MODELS` | Read-only checkpoint root. Defaults to `models` in the current directory |

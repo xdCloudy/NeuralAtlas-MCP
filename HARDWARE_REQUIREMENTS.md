@@ -18,14 +18,16 @@ For the synthetic example, start with at least 1 GiB available to the process an
 
 | Resource | Default |
 | --- | --- |
-| Workers | One active worker per server, up to four total pending or running jobs |
+| Workers | One executing worker per state directory, up to four pending or running jobs per server |
 | Deadline | 90 seconds including queue time |
 | Memory | 4,096 MiB sampled worker RSS and up to 4,096 MiB PyTorch CUDA allocator budget |
 | Input | Up to 128 tokens per forward |
 | Capture | Up to 262,144 elements per operation, with an artifact prefix of at most 32×32 |
 | Local atlas | 128 MiB SQLite main database and 1 MiB per artifact |
 
-Preflight checks compare checkpoint file size with available placement capacity. RSS is sampled every 50 ms and can miss transient peaks. Reported GPU memory comes from the driver. Memory allocated outside the PyTorch CUDA allocator and transient SQLite rollback files can exceed their corresponding reported budgets. Docker supplies an independent memory limit. Use a single server instance when its workload must stay within one admission budget.
+Preflight checks compare checkpoint file size with available placement capacity. RSS is sampled every 50 ms and can miss transient peaks. Reported GPU memory comes from the driver. Memory allocated outside the PyTorch CUDA allocator and transient SQLite rollback files can exceed their corresponding reported budgets. Docker supplies an independent memory limit. Use the same state directory on a local filesystem for server sessions that share an admission budget. Separate state directories can execute concurrently.
+
+On Linux with a visible cgroup v2 memory controller, admission and model preflight use the smaller of host headroom and the tightest visible cgroup limit minus current usage. The reported cgroup headroom includes charged page cache, so it can be conservative. [Linux cgroup v2 memory controller](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory)
 
 ## Fixture benchmark
 

@@ -1,10 +1,51 @@
 import asyncio
+import sys
+from contextlib import asynccontextmanager
 from dataclasses import replace
 
 import pytest
 
 from neuralatlas.schema import Limits
 from neuralatlas.service import Service
+
+
+@asynccontextmanager
+async def held_by_process(path):
+    child = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import sys; from pathlib import Path; from neuralatlas.lease import Lease\n"
+        "with Lease(Path(sys.argv[1])) as lease:\n"
+        "    if not lease.acquire(): raise RuntimeError('lease unavailable')\n"
+        "    print('locked', flush=True)\n"
+        "    sys.stdin.buffer.read()\n",
+        str(path),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    try:
+        assert (await asyncio.wait_for(child.stdout.readline(), 15)).strip() == b"locked"
+        yield
+    finally:
+        await child.communicate()
+        assert child.returncode == 0
+
+
+@pytest.mark.parametrize("filename", ["admission.lock", "execution.lock"])
+async def test_shared_lease_waits_without_consuming_approval(settings, filename):
+    short = Service(replace(settings, limits=Limits(timeout_seconds=2)))
+    admitted = []
+    async with held_by_process(settings.state / filename):
+        with pytest.raises(ValueError, match="deadline"):
+            await short.scheduler.run("inspect", model="fixture", admit=lambda: admitted.append(1))
+    assert admitted == []
+    assert short.scheduler.pending == 0
+    assert not list(settings.state.glob("worker-*"))
+    recovered = Service(settings)
+    result = await recovered.scheduler.run(
+        "inspect", model="fixture", admit=lambda: admitted.append(1)
+    )
+    assert result["fingerprint"] and admitted == [1]
 
 
 async def test_timeout_and_worker_recovery(settings):

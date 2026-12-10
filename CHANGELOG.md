@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Serialized workers across MCP sessions sharing a local state directory. Experiment approval is consumed when the worker is ready to accept the operation.
+- Accounted for visible Linux cgroup v2 limits and current usage in model preflight and worker admission.
+
 - Added CPU text tracing for standalone and sharded multimodal-format Qwen4 MoE checkpoints, verified on tiny synthetic models with indexed attention, gated residual streams and per-layer embeddings.
 - Added selected-layer router assignment observation for Qwen4, including a count of assignments outside the displayed expert rows.
 - Added per-layer embedding activation capture, attribution and approval-gated ablation on supported Qwen4 layers.
