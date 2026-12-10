@@ -64,3 +64,16 @@ For checkpoint use, bind-mount a model directory at `/models` and a registry at 
 Install the `graph` extra and provision a dedicated local Neo4j database. Set `NEURALATLAS_NEO4J_URI=bolt://127.0.0.1:7687`, `NEURALATLAS_NEO4J_USER`, `NEURALATLAS_NEO4J_PASSWORD`, and optionally `NEURALATLAS_NEO4J_DATABASE` (default `neo4j`). Provision the account to create the initial constraints and to read/write the atlas graph. Keep credentials outside configs committed to Git. The local SQLite state remains required for approvals, audit, and artifact bytes. The network-disabled Docker example uses SQLite.
 
 For a local-only Neo4j deployment, disable upstream usage reporting and Fleet Manager in the Neo4j server configuration. [Neo4j configuration](https://neo4j.com/docs/operations-manual/current/configuration/configuration-settings/#config_dbms.usage_report.enabled)
+
+## Move an atlas between installations
+
+Use the source installation's state and backend settings to export, then switch to the destination settings before importing.
+
+```sh
+neuralatlas export-bundle atlas.jsonl
+neuralatlas import-bundle atlas.jsonl
+```
+
+Both commands print record counts, the bundle size, and a SHA-256 checksum over the header and records. Export requires a new file. The storage budget limits the whole file, and each record has a one MiB line limit. Import checks the bundle and applies it in one atlas transaction. A checksum mismatch, incompatible reference, or conflicting record aborts the import. The legacy `export` and `import` commands still accept bounded JSON snapshots.
+
+Bundles preserve recorded research and timestamps for new records. Imported proof data carries untrusted status, and supported or contradicted interpretations become speculative until verified locally. Approvals, audit history, and local artifact bytes stay in their original installation. Use database backups for a full operational restore.

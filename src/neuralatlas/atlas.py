@@ -2,12 +2,34 @@
 
 import re
 
-from .schema import Edge, Interpretation, Node, NodeInput, PortableEvidence, Snapshot
+from .schema import (
+    Edge,
+    Interpretation,
+    InterpretationInput,
+    Node,
+    NodeInput,
+    PortableEvidence,
+    Snapshot,
+)
 from .storage import now
 from .worker import canonical, digest
 
 RESERVED = {"experiment", "evidence"}
 CAUSAL = {"activates", "contributes_to", "suppresses", "depends_on", "routes_through"}
+PORTABLE_MODELS = {
+    "node": NodeInput,
+    "proof": PortableEvidence,
+    "edge": Edge,
+    "interpretation": InterpretationInput,
+}
+SNAPSHOT_LIMITS = {"node": 256, "edge": 512, "interpretation": 128, "proof": 64}
+
+
+def portable_record(namespace, key, row):
+    model = PORTABLE_MODELS[namespace]
+    if namespace == "proof":
+        row = {**row, "id": key}
+    return model.model_validate({name: row[name] for name in model.model_fields if name in row})
 
 
 class Atlas:
@@ -26,7 +48,7 @@ class Atlas:
             raise ValueError("Atlas nodes are immutable; use a new identifier")
         if item.kind in RESERVED and not generated:
             raise ValueError("Evidence and experiment nodes are created by completed experiments")
-        node = Node(**item.model_dump(), created_at=now())
+        node = item if isinstance(item, Node) else Node(**item.model_dump(), created_at=now())
         tx.put(
             "node",
             item.id,
@@ -75,10 +97,10 @@ class Atlas:
                 seen.add(ident)
                 if len(seen) > 1024:
                     raise ValueError("Hierarchy traversal budget exceeded")
-                parents = tx.scan("edge", anchor=ident, kind="belongs_to", limit=257)
+                parents = tx.parents(ident, limit=257)
                 if len(parents) > 256:
                     raise ValueError("Hierarchy fanout exceeds the traversal budget")
-                frontier.extend(row["target"] for _, row in parents if row["source"] == ident)
+                frontier.extend(parents)
         key = digest(edge.model_dump())
         tx.put(
             "edge",
@@ -130,9 +152,9 @@ class Atlas:
             raise ValueError("An interpretation's model fingerprint cannot change")
         stamp = now()
         record = Interpretation(
-            **item.model_dump(),
-            created_at=prior["created_at"] if prior else stamp,
-            modified_at=stamp,
+            **item.model_dump(exclude={"created_at", "modified_at"}),
+            created_at=prior["created_at"] if prior else getattr(item, "created_at", stamp),
+            modified_at=getattr(item, "modified_at", stamp),
         )
         tx.put(
             "interpretation",
@@ -278,33 +300,18 @@ class Atlas:
         }
 
     def snapshot(self):
-        with self.graph.records() as tx:
-            parts = {
-                namespace: [
-                    {"id": key, **row} if namespace == "proof" else row
-                    for key, row in tx.scan(namespace, limit=limit + 1)
-                ]
-                for namespace, limit in (
-                    ("node", 256),
-                    ("edge", 512),
-                    ("interpretation", 128),
-                    ("proof", 64),
-                )
-            }
-        # Validation fails explicitly if the portable snapshot budgets would truncate records.
-        nodes = [NodeInput(**{k: row[k] for k in NodeInput.model_fields}) for row in parts["node"]]
-        from .schema import InterpretationInput
-
-        interpretations = [
-            InterpretationInput(**{key: row[key] for key in InterpretationInput.model_fields})
-            for row in parts["interpretation"]
-        ]
-        proofs = [
-            PortableEvidence(**{key: row[key] for key in PortableEvidence.model_fields})
-            for row in parts["proof"]
-        ]
+        with self.graph.records(consistent=True) as tx:
+            parts = {}
+            for namespace, limit in SNAPSHOT_LIMITS.items():
+                rows = tx.scan(namespace, limit=limit + 1)
+                if len(rows) > limit:
+                    raise ValueError("Atlas exceeds the snapshot record limits; use export-bundle")
+                parts[namespace] = [portable_record(namespace, key, row) for key, row in rows]
         return Snapshot(
-            nodes=nodes, edges=parts["edge"], interpretations=interpretations, evidence=proofs
+            nodes=parts["node"],
+            edges=parts["edge"],
+            interpretations=parts["interpretation"],
+            evidence=parts["proof"],
         )
 
     def import_snapshot(self, snapshot):
@@ -313,37 +320,54 @@ class Atlas:
             raise ValueError("Snapshot exceeds the one MiB portable limit")
         self.store.audit("atlas_import", digest(payload))
         with self.graph.records(write=True) as tx:
-            for node in snapshot.nodes:
-                self._node(tx, node, generated=True)
-            for evidence in snapshot.evidence:
-                for key, kind in (
-                    (evidence.id, "evidence"),
-                    (evidence.experiment, "experiment"),
-                    (evidence.hypothesis, "hypothesis"),
-                    (evidence.component, "neuron"),
-                ):
-                    node = tx.get("node", key)
-                    if (
-                        not node
-                        or node["fingerprint"] != evidence.fingerprint
-                        or node["kind"] != kind
-                    ):
-                        raise ValueError("Portable evidence has missing or incompatible references")
-                if tx.get("proof", evidence.id) is None:
-                    tx.put(
-                        "proof",
-                        evidence.id,
-                        {**evidence.model_dump(mode="json"), "trusted": False},
-                        fp=evidence.fingerprint,
-                        kind=evidence.verdict,
-                    )
-            for row in snapshot.edges:
-                if row.relation != "experimentally_supports":
-                    self._edge(tx, row)
-            for item in snapshot.interpretations:
-                prior = tx.get("interpretation", item.id)
-                if prior:
-                    raise ValueError("Imported interpretation already exists")
-                if item.status in {"supported", "contradicted"}:
-                    item = item.model_copy(update={"status": "speculative"})
-                self._interpretation(tx, item)
+            for namespace, items in (
+                ("node", snapshot.nodes),
+                ("proof", snapshot.evidence),
+                ("edge", snapshot.edges),
+                ("interpretation", snapshot.interpretations),
+            ):
+                for item in items:
+                    self.import_record(tx, namespace, item)
+
+    def import_record(self, tx, namespace, item):
+        if namespace == "node":
+            self._node(tx, item, generated=True)
+        elif namespace == "proof":
+            self._import_proof(tx, item)
+        elif namespace == "edge":
+            if item.relation != "experimentally_supports":
+                self._edge(tx, item)
+        elif namespace == "interpretation":
+            if tx.get("interpretation", item.id):
+                raise ValueError("Imported interpretation already exists")
+            if item.status in {"supported", "contradicted"}:
+                item = item.model_copy(update={"status": "speculative"})
+            self._interpretation(tx, item)
+        else:
+            raise ValueError("Unknown portable atlas record kind")
+
+    @staticmethod
+    def _import_proof(tx, evidence):
+        for key, kind in (
+            (evidence.id, "evidence"),
+            (evidence.experiment, "experiment"),
+            (evidence.hypothesis, "hypothesis"),
+            (evidence.component, "neuron"),
+        ):
+            node = tx.get("node", key)
+            if not node or node["fingerprint"] != evidence.fingerprint or node["kind"] != kind:
+                raise ValueError("Portable evidence has missing or incompatible references")
+        payload = evidence.model_dump(mode="json")
+        prior = tx.get("proof", evidence.id)
+        if prior is not None:
+            previous = portable_record("proof", evidence.id, prior)
+            if previous != evidence:
+                raise ValueError("Imported evidence conflicts with an existing proof")
+            return
+        tx.put(
+            "proof",
+            evidence.id,
+            {**payload, "trusted": False},
+            fp=evidence.fingerprint,
+            kind=evidence.verdict,
+        )

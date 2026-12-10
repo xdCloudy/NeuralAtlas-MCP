@@ -4,9 +4,11 @@ import argparse
 import asyncio
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__
+from .bundle import export_bundle, import_bundle
 from .config import Settings, read_json
 from .mcp_server import create_server
 from .schema import Snapshot
@@ -30,8 +32,13 @@ def main():
                 required=True,
                 help="Approve the exact plan after reviewing show-plan",
             )
-    for action in ("export", "import"):
-        command = commands.add_parser(action)
+    for action, description in (
+        ("export", "Write a bounded JSON snapshot"),
+        ("import", "Read a bounded JSON snapshot"),
+        ("export-bundle", "Stream the portable atlas to a JSON Lines file"),
+        ("import-bundle", "Validate and transactionally import a portable atlas bundle"),
+    ):
+        command = commands.add_parser(action, help=description)
         command.add_argument("path", type=Path)
     args = parser.parse_args()
     service = None
@@ -56,6 +63,10 @@ def main():
             service.atlas.import_snapshot(
                 Snapshot.model_validate(read_json(args.path, 1024 * 1024))
             )
+        elif args.command in {"export-bundle", "import-bundle"}:
+            operation = export_bundle if args.command == "export-bundle" else import_bundle
+            summary = operation(service.atlas, args.path)
+            print(json.dumps(asdict(summary), sort_keys=True))
     except (ValueError, OSError) as exc:
         print(f"NeuralAtlas: {exc}", file=sys.stderr)
         return 2

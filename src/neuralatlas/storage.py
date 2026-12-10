@@ -63,6 +63,14 @@ class SQLiteRecords:
             ),
         )
 
+    def parents(self, source, limit):
+        rows = self.connection.execute(
+            """SELECT target FROM records WHERE namespace='edge'
+               AND source=? AND kind='belongs_to' ORDER BY id LIMIT ?""",
+            (source, limit),
+        )
+        return [row[0] for row in rows]
+
     def scan(self, namespace, *, fp=None, kind=None, query="", anchor=None, after="", limit=50):
         rows = self.connection.execute(
             """SELECT id, payload FROM records WHERE namespace=? AND id>?
@@ -93,6 +101,7 @@ class LocalStore:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = self.root / "atlas.sqlite3"
         self.capacity = settings.limits.storage_mib * 2**20
+        self.bulk_timeout = settings.limits.timeout_seconds
         if not self.path.exists():
             with suppress(FileExistsError):
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -128,7 +137,7 @@ class LocalStore:
             db.close()
 
     @contextmanager
-    def records(self, write=False):
+    def records(self, write=False, *, consistent=False, timeout=None):
         with self.transaction(write) as db:
             yield SQLiteRecords(db)
 

@@ -48,6 +48,16 @@ class NeoRecords:
                 evidence=payload["evidence"],
             ).consume()
 
+    def parents(self, source, limit):
+        rows = self.tx.run(
+            """MATCH (n:AtlasRecord {namespace:'node',id:$source})
+                     -[e:ATLAS_RELATION {relation:'belongs_to'}]->(p:AtlasRecord)
+               RETURN p.id AS id ORDER BY e.id LIMIT $limit""",
+            source=source,
+            limit=limit,
+        )
+        return [row["id"] for row in rows]
+
     def scan(self, namespace, *, fp=None, kind=None, query="", anchor=None, after="", limit=50):
         rows = self.tx.run(
             """MATCH (r:AtlasRecord {namespace:$ns})
@@ -96,10 +106,10 @@ class Neo4jStore:
             ).consume()
 
     @contextmanager
-    def records(self, write=False):
+    def records(self, write=False, *, consistent=False, timeout=None):
         with self.driver.session(database=self.database) as session:
-            with session.begin_transaction(timeout=5) as tx:
-                if write:
+            with session.begin_transaction(timeout=timeout or 5) as tx:
+                if write or consistent:
                     tx.run(
                         """MERGE (m:AtlasMutex {id:'write'})
                            SET m.generation=coalesce(m.generation,0)+1"""

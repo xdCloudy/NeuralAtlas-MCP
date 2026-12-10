@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added streaming, checksummed atlas bundles for operator migrations across SQLite and Neo4j, with transactional import and source timestamps.
+- Fixed hierarchy validation for parent nodes with many children by traversing only outgoing parent links.
+
 - Serialized workers across MCP sessions sharing a local state directory. Experiment approval is consumed when the worker is ready to accept the operation.
 - Made workers exit when the supervisor's request pipe closes, including during an active operation, and bounded the response read in the supervisor.
 - Accounted for visible Linux cgroup v2 limits and current usage in model preflight and worker admission.

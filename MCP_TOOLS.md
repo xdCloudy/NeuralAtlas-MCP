@@ -54,4 +54,6 @@ The approval is valid for one admitted run within 15 minutes. Waiting for shared
 
 Atlas pages allow up to 50 entries. Tensor pages use integer offsets. Atlas pages return opaque ID cursors for continuation. Artifact chunks are at most 12 KiB, and capture artifacts contain up to a 32×32 prefix. Portable snapshots contain at most 256 nodes, 512 edges, 128 interpretations, 64 proofs, and 1 MiB per artifact. For portable CLI exchange use `neuralatlas export FILE` and `neuralatlas import FILE`.
 
+For atlases beyond those snapshot limits, the operator CLI provides streaming `export-bundle` and transactional `import-bundle`. See [installation and migration](INSTALLATION.md#move-an-atlas-between-installations).
+
 Read-only annotations describe the user-facing research operation. Compute calls update local operational audit records. Capture and attention calls explicitly write sample artifacts.

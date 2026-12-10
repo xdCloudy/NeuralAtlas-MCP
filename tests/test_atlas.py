@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from neuralatlas.atlas import Atlas
+from neuralatlas.bundle import export_bundle, import_bundle
 from neuralatlas.config import Settings
 from neuralatlas.schema import Edge, InterpretationInput, Limits, NodeInput, Plan
 from neuralatlas.storage import LocalStore
@@ -42,7 +43,8 @@ def test_storage_hierarchy_pagination_and_atomic_import(settings, service):
     assert restored.circuit("layerB")["mermaid"].count("-->") == 2
 
 
-def test_local_evidence_and_untrusted_import(service, settings, design):
+@pytest.mark.parametrize("transport", ["snapshot", "bundle"])
+def test_local_evidence_and_untrusted_import(service, settings, design, tmp_path, transport):
     a = service.atlas
     result = {
         "verdict": "supports",
@@ -79,7 +81,15 @@ def test_local_evidence_and_untrusted_import(service, settings, design):
     assert a.query("edge", anchor=proof["hypothesis"], kind="experimentally_supports")["entries"]
     restored = Atlas(LocalStore(replace(settings, state=settings.state.parent / "restored")))
     snapshot = a.snapshot()
-    restored.import_snapshot(snapshot)
+    if transport == "snapshot":
+        restored.import_snapshot(snapshot)
+    else:
+        path = tmp_path / "atlas.jsonl"
+        assert export_bundle(a, path) == import_bundle(restored, path)
+        transferred = restored.get("interpretation", "claim")
+        original = a.get("interpretation", "claim")
+        assert transferred["created_at"] == original["created_at"]
+        assert transferred["modified_at"] == original["modified_at"]
     assert restored.get("interpretation", "claim")["status"] == "speculative"
     assert restored.get("proof", evidence_id)["trusted"] is False
     assert restored.get("proof", evidence_id)["scores"] == scores
@@ -136,5 +146,17 @@ def test_neo4j_graph_roundtrip(tmp_path):
                 ).single()["n"]
                 == 1
             )
+        sqlite = Atlas(
+            LocalStore(Settings(tmp_path / "weights", tmp_path / "sqlite", {}, Limits()))
+        )
+        first = tmp_path / "from-neo.jsonl"
+        assert export_bundle(a, first) == import_bundle(sqlite, first)
+        assert sqlite.get("node", key)["id"] == key
+        extra = f"{prefix}-child"
+        sqlite.add_node(node(extra))
+        sqlite.add_edge(Edge(source=extra, target=key, relation="belongs_to"))
+        second = tmp_path / "from-sqlite.jsonl"
+        assert export_bundle(sqlite, second) == import_bundle(a, second)
+        assert a.query("edge", anchor=extra)["entries"][0]["target"] == key
     finally:
         graph.close()
