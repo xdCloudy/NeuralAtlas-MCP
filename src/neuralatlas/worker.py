@@ -8,11 +8,24 @@ from pathlib import Path
 
 import psutil
 
-from .backends import Checkpoint
+from .backends import QWEN4_TEXT, Checkpoint, text_config
+from .preflight import assess_runtime, require_runtime
 from .schema import Experiment, Limits, ModelSpec, Probe, Trace
 from .stats import describe
 
 MAX_RESPONSE = 384 * 1024
+STATIC_OPERATIONS = {"inspect", "tensors", "layer", "weights"}
+RUNTIME_OPERATIONS = {
+    "plan",
+    "experiment",
+    "capture",
+    "similarity",
+    "discover",
+    "probe",
+    "attention",
+    "routing",
+    "attribution",
+}
 
 
 def canonical(value):
@@ -60,12 +73,32 @@ def execute(request):
     limits = Limits.model_validate(request["limits"])
     spec = ModelSpec.model_validate(request["spec"])
     checkpoint = Checkpoint(spec, Path(request["root"]))
+    args = request["args"]
+    if operation == "preflight":
+        result = assess_runtime(checkpoint, limits).model_dump()
+        checkpoint.unchanged()
+        return result
+    if operation in RUNTIME_OPERATIONS:
+        placement = require_runtime(checkpoint, limits)
+        if operation == "plan":
+            design = Experiment.model_validate(args["experiment"])
+            if design.site == "ple":
+                layers = text_config(checkpoint.config).get("ple_layer_ids")
+                if (
+                    placement.runtime_model_type != QWEN4_TEXT
+                    or not isinstance(layers, list)
+                    or design.layer + 1 not in layers
+                ):
+                    raise ValueError("The chosen layer has no per-layer embedding hook")
+    elif operation not in STATIC_OPERATIONS:
+        raise ValueError("Unknown worker operation")
     fingerprint = checkpoint.fingerprint()
     expected = request.get("fingerprint")
     if expected is not None and expected != fingerprint:
         raise ValueError("Approved fingerprint differs from the current checkpoint")
-    args = request["args"]
-    if operation == "inspect":
+    if operation == "plan":
+        result = {}
+    elif operation == "inspect":
         result = checkpoint.static().architecture()
     elif operation in {"tensors", "layer"}:
         entries = checkpoint.static().tensors()

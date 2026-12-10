@@ -23,7 +23,7 @@ Run `uv run --no-sync neuralatlas serve` to start the stdio server from an MCP c
 - Test a prespecified last-token zero ablation against an unchanged baseline and a separate control coordinate. A local operator approves each plan.
 - Search component descriptions and interpretations, retrieve supporting or contradictory evidence, compare records by fingerprint, and export a portable snapshot.
 
-Qwen4-35B-A3B remains unvalidated at full scale. The development branch adds CPU text tracing on small Qwen4 MoE fixtures in standalone and sharded multimodal checkpoint formats. Strata can serve the research agent independently, and NeuralAtlas can inspect registered GGUF artifacts at the file level. See the backend matrix for exact scope.
+Qwen4-35B-A3B remains unvalidated at full scale. The unreleased version adds CPU text tracing on small Qwen4 MoE fixtures in standalone and sharded multimodal checkpoint formats. Strata can serve the research agent independently, and NeuralAtlas can inspect registered GGUF artifacts at the file level. See the backend matrix for exact scope.
 
 | Guide | Contents |
 | --- | --- |

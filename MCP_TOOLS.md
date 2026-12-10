@@ -9,6 +9,7 @@ The server speaks MCP stdio. Clients can discover JSON input and output schemas 
 | `list_models()` | Registered aliases and backend types |
 | `hardware_status()` | CPU count, system RAM, PyTorch build, detected CUDA devices and free memory, active budgets and pending jobs |
 | `model_metadata(model)` | Architecture and quantization declarations, static/runtime capability, content fingerprint |
+| `model_preflight(model)` | Runtime eligibility, shard file sizes, and available placement budget without streaming weights or computing a content fingerprint |
 | `list_tensors(model, prefix, offset, limit)` | Tensor name, logical shape, storage dtype or quantization, byte size |
 | `inspect_layer(model, layer, offset, limit)` | Tensor page for a layer inferred from tensor names |
 | `weight_statistics(model, tensor, sample)` | Deterministic bounded sample summary and logical element count |

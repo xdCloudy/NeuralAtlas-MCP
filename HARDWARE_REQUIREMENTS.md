@@ -38,4 +38,4 @@ Three cold subprocess runs per operation on native Windows with CPython 3.12 and
 | Gradient × activation | 4,005 ms | 283 MiB |
 | Approved controlled experiment | 4,017 ms | 284 MiB |
 
-Reproduce with `uv run --no-sync python examples/recover_mechanism.py --approve-fixture --repeat 3`. Use `neuralatlas hardware` for current free RAM and CUDA headroom.
+Reproduce with `uv run --no-sync python examples/recover_mechanism.py --approve-fixture --repeat 3`. Use `neuralatlas hardware` for current free RAM and CUDA headroom. The unreleased version exposes `model_preflight` to check an individual checkpoint from its metadata and file sizes. A candidate result is an initial estimate. Admitted jobs still verify content identity and validate the loader.

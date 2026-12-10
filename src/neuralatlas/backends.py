@@ -156,6 +156,8 @@ class Checkpoint:
                 self.files.append(path)
                 if name == "config.json":
                     self.config = read_json(path)
+                    if not isinstance(self.config, dict):
+                        raise ValueError("Checkpoint config must be a JSON object")
         index = self.base / "model.safetensors.index.json"
         if index.exists() and (self.base / "model.safetensors").exists():
             raise ValueError("Ambiguous checkpoint contains both index and single weight file")
@@ -193,6 +195,10 @@ class Checkpoint:
         self.unchanged()
         return result
 
+    @property
+    def weight_file_bytes(self) -> int:
+        return sum(path.stat().st_size for path in self.shards)
+
     def static(self) -> StaticBackend:
         if self.spec.backend == "gguf":
             return GGUF(self)
@@ -217,7 +223,7 @@ class Safetensors:
         candidate = runtime_model_type(config)
         return {
             "format": "safetensors",
-            "checkpoint_bytes": sum(p.stat().st_size for p in self.checkpoint.shards),
+            "checkpoint_bytes": self.checkpoint.weight_file_bytes,
             "declared": {key: config[key] for key in ARCH_KEYS if key in config},
             "text_config": {key: text[key] for key in ARCH_KEYS if key in text},
             "weight_inspection": True,

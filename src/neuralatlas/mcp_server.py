@@ -32,6 +32,7 @@ from .schema import (
     RecordPayload,
     Relation,
     Result,
+    RuntimePreflight,
     Snapshot,
     Token,
     Tokens,
@@ -91,6 +92,11 @@ def create_server(service):
     async def model_metadata(model: Key) -> Result:
         """Return architecture declarations, format, capabilities and checkpoint fingerprint."""
         return await service.inspect("inspect", model)
+
+    @tool(annotations=READ)
+    async def model_preflight(model: Key) -> RuntimePreflight:
+        """Check model eligibility and memory headroom without reading weight bytes."""
+        return await service.preflight(model)
 
     @tool(annotations=READ)
     async def list_tensors(

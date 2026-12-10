@@ -6,6 +6,7 @@
 - Added selected-layer router assignment observation for Qwen4, including a count of assignments outside the displayed expert rows.
 - Added per-layer embedding activation capture, attribution and approval-gated ablation on supported Qwen4 layers.
 - Reduced Transformers runtime memory by skipping vocabulary projection for observation-only calls and projecting only the final position when measuring a logit margin.
+- Added a metadata-only model preflight and reject unsupported or oversized runtime requests before hashing checkpoint weights.
 
 ## 0.1.0 — 2026-12-09
 

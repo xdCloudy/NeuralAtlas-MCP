@@ -6,9 +6,8 @@ import secrets
 import time
 
 from .atlas import Atlas
-from .backends import QWEN4_TEXT
 from .scheduler import Scheduler
-from .schema import ExperimentResult, Plan, Result
+from .schema import ExperimentResult, Plan, Result, RuntimePreflight
 from .storage import LocalStore
 from .worker import digest
 
@@ -74,24 +73,16 @@ class Service:
             )
         return Result(fingerprint=fingerprint, summary=data, artifact=artifact)
 
+    async def preflight(self, model):
+        return RuntimePreflight.model_validate(await self._job("preflight", model=model))
+
     async def plan(self, model, design):
         if any(len(x) > self.settings.limits.tokens for x in design.held_out + design.discovery):
             raise ValueError("Experiment exceeds token limits")
-        inspection = await self.inspect("inspect", model)
-        if not inspection.summary["activation_candidate"]:
-            raise ValueError("This checkpoint is not a candidate for runtime interventions")
-        if design.site == "ple":
-            declared = inspection.summary.get("text_config", {})
-            layers = declared.get("ple_layer_ids")
-            if (
-                inspection.summary.get("runtime_model_type") != QWEN4_TEXT
-                or not isinstance(layers, list)
-                or (design.layer + 1 not in layers)
-            ):
-                raise ValueError("The chosen layer has no per-layer embedding hook")
+        result = await self._job("plan", model=model, args={"experiment": design.model_dump()})
         payload = {
             "model": model,
-            "fingerprint": inspection.fingerprint,
+            "fingerprint": result["fingerprint"],
             "experiment": design.model_dump(mode="json"),
         }
         spec = self.settings.models[model]

@@ -16,6 +16,10 @@ async def test_real_stdio_client_and_persistent_approval(tmp_path, design):
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         assert {"model_metadata", "atlas_get", "plan_experiment", "run_experiment"} <= tools.keys()
         assert "approve" not in tools
+        preflight = await client.call_tool("model_preflight", {"model": "fixture"})
+        assert not preflight.is_error
+        assert preflight.structured_content["status"] == "candidate"
+        assert preflight.structured_content["runtime_model_type"] == "fixture"
         assert tools["plan_experiment"].input_schema["$defs"]["Experiment"]["properties"][
             "held_out"
         ]

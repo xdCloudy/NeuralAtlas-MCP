@@ -5,15 +5,16 @@ import random
 from contextlib import ExitStack
 
 import numpy as np
-import psutil
 
 from .analysis import summarize_dispatch, summarize_routing
-from .backends import QWEN4_TEXT, is_quantized, runtime_model_type
+from .backends import QWEN4_TEXT
+from .preflight import require_runtime
 from .stats import describe, linear_cka, paired
 
 
 class Runtime:
     def __init__(self, checkpoint, limits, seed):
+        placement = require_runtime(checkpoint, limits)
         import torch
 
         self.torch = torch
@@ -35,47 +36,28 @@ class Runtime:
             self.context = limits.tokens
             self.device = torch.device("cpu")
         elif self.backend == "transformers":
-            self._load_hf(checkpoint)
+            self._load_hf(checkpoint, placement)
         else:
             raise ValueError("This checkpoint backend supports static inspection only")
         self.model.eval().requires_grad_(False)
 
-    def _load_hf(self, checkpoint):
+    def _load_hf(self, checkpoint, placement):
         from transformers import AutoModelForCausalLM
 
         torch = self.torch
         config = checkpoint.config
         self.checkpoint_model_type = config.get("model_type")
-        self.model_type = runtime_model_type(config)
-        if self.model_type is None:
-            raise ValueError("Architecture has no NeuralAtlas runtime adapter")
-        if is_quantized(config):
-            raise ValueError("Quantized Transformers runtime has no validated adapter")
-        if (checkpoint.base / "adapter_config.json").exists():
-            raise ValueError("PEFT adapter checkpoints are unsupported")
+        self.model_type = placement.runtime_model_type
         spec = checkpoint.spec
-        if self.model_type == QWEN4_TEXT and spec.device != "cpu":
-            raise ValueError("The Qwen4 MoE text adapter currently requires CPU placement")
-        ram = min(psutil.virtual_memory().available, self.limits.memory_mib * 2**20)
         options = {}
-        capacity = ram
-        if spec.device in {"auto", "cuda"} and torch.cuda.is_available():
-            free, total = torch.cuda.mem_get_info(0)
-            cuda = min(free, self.limits.cuda_mib * 2**20)
-            torch.cuda.set_per_process_memory_fraction(cuda / total, 0)
+        if placement.cuda_budget_bytes:
+            cuda, ram = placement.cuda_budget_bytes, placement.cpu_budget_bytes
+            torch.cuda.set_per_process_memory_fraction(cuda / placement.cuda_total_bytes, 0)
             options["device_map"] = {"": 0}
-            capacity = cuda
             if spec.device == "auto":
                 options.update(
                     device_map="auto", max_memory={0: cuda * 3 // 4, "cpu": ram * 3 // 4}
                 )
-                capacity += ram
-        elif spec.device == "cuda":
-            raise ValueError("CUDA is unavailable in this PyTorch installation")
-
-        checkpoint_bytes = sum(path.stat().st_size for path in checkpoint.shards)
-        if checkpoint_bytes * 4 > capacity * 3:
-            raise ValueError("Checkpoint exceeds the memory preflight budget")
         # Validate shard names and mappings before handing the directory to Transformers.
         checkpoint.static().tensors()
         # The path is validated, local, and content fingerprinted before loading.

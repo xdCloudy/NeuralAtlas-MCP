@@ -266,3 +266,25 @@ class HardwareStatus(Record):
     hardware: dict[str, JsonValue]
     budgets: Limits
     pending_jobs: int
+
+
+class RuntimePreflight(Record):
+    backend: Backend
+    requested_device: Device
+    runtime_model_type: str | None
+    status: Literal[
+        "candidate",
+        "static_only",
+        "unsupported",
+        "runtime_unavailable",
+        "cuda_unavailable",
+        "over_budget",
+    ]
+    reason: str
+    weight_file_bytes: int
+    cpu_budget_bytes: int
+    cuda_budget_bytes: int
+    cuda_total_bytes: int
+    weight_ceiling_bytes: int
+    elapsed_ms: float = 0
+    worker_sampled_peak_rss_mib: float = 0
